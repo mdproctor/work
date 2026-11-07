@@ -2,34 +2,48 @@
 
 ## Last Session
 
-Completed agency#365 — wired engine EvolutionTicker into the cognitive agent's tick cycle. Four new types in `io.casehub.agency.social.cognition.evolution`: `EvolutionTickBridge` (@FunctionalInterface SPI), `CognitiveEvolutionConfig` (curiosity thresholds), `CircuitBreakerMoodMapper` (TickTrace gate → MoodSignal.DirectShift), `CognitiveEvolutionAdapter` (composition root with CURIOSITY-modulated tick frequency). `CognitionAvatarAdapter` gained a backward-compatible four-arg constructor that calls the adapter after `core.tick()`. 15 tests, landed as `af4d1947` on main, issue closed.
+Completed full design cycle for agency#363 — multi-swarm coordination across swarm instances. 14 decisions captured, light decision review (12 findings, 2 false alarms dismissed, 5 new decisions added), standard spec review (3 rounds, 26 issues, 23 verified and fixed). Implementation plan written with 14 tasks across 3 batches.
 
-Also completed agency#366 — prompt optimisation as an evolution loop participant. Five new types in `io.casehub.agency.optimisation.prompt.evolution`. Landed as `6181a111`.
+Key design decisions:
+- Tiered coordination protocol (L0-L3): rules at L0, neocortex BJT for L1 relevance scoring and L1→L2 escalation, AGM BeliefSet for L2 conflict detection, optional LLM for L3 mediation
+- Engine/agency boundary: engine owns identity (SwarmDescriptor), registry (MultiSwarmRegistry SPI), lifecycle events (SwarmCoordinationListener+swarmId), convergence (CrossSwarmConvergenceEvaluator). Agency owns coordination intelligence (BJT, BeliefSet, LLM mediation, MultiSwarmTopology)
+- Single MultiSwarmTopology with optional LLM enhancement — mechanical L0-L2 works without AgentProvider
+- New CoordinationBus (not EventStreamBus — wrong abstraction per spec review)
+- DomainConsistencyChecker using eidos VocabularyRegistry for contradiction detection
+- v1 scope: same-case specialisation + hierarchical composition. Cross-case designed-for but deferred.
 
-Filed agency#367 — memory hygiene as the second evolution loop participant. Builds directly on #365 and #366.
-
-Published 4 blog entries (2 from Oct 25, 2 from Oct 26) to personal-notes and casehub-notes.
+Filed agency#423 for behavioral e2e tests (separate from implementation).
 
 ## Immediate Next Step
 
-Start agency#367 — wire `MemoryHygieneOrchestrator` as an evolution loop participant. Follow the pattern established by `PromptOptimisationProposalSource` (#366). New types needed:
-- `ImprovementProposalSource` impl proposing retention/consolidation/scoring adjustments
-- `RegressionEvaluator` impl monitoring memory quality metrics
-- `ImprovementCategoryProvider` for memory-hygiene tuning category
-- Wiring into `MemoryHygieneScheduler.maintain()` tick
+Execute the implementation plan in slot 220 (`~/claude/casehub/slots/220/`). Both engine and agency clones are on main.
 
-Run `work start #367` to begin.
+```
+work-slot next
+```
+
+Or start a session targeting slot 220 and run:
+```
+executing-plans ~/claude/public/casehub/agency/plans/2026-11-07-multi-swarm-coordination.md
+```
+
+Batch 1 (Engine Foundation) must complete first — agency Batch 2 depends on the engine-api types.
 
 ## Cross-Module
 
-- **engine#1259** — SwarmCoordinationListener impl needed for real lifecycle events (blocks full swarm event flow)
-- **connectors#188** — `SherpaVoicePlatform` adapter added to `speech-sherpa` (commit `b743520b` on main). Bridges agency `SpeechToTextService`/`TextToSpeechService` to connectors `VoicePlatform` SPI. Depends on `casehub-connectors-voice-spi` 0.4-SNAPSHOT.
+- **engine** — SwarmDescriptor, MultiSwarmRegistry SPI, SwarmCoordinationListener swarmId extension, TopologyType.MULTI_SWARM, CrossSwarmConvergenceEvaluator, SwarmCoordinationEvent migration from agency. All in slot 220 engine clone.
+- **engine#1259** — SwarmCoordinationListener impl needed for real lifecycle events (pre-existing)
+- **connectors#188** — SherpaVoicePlatform adapter (pre-existing)
+- **neocortex inference-bayes** — provided dependency for BJT types (BayesNetworkBuilder, OnlineParameterUpdater, BayesInstance, MultiAgentComposition)
+- **eidos-api** — provided dependency for VocabularyRegistry (DomainConsistencyChecker)
 
 ## References
 
-- New package: `agency-core/.../social/cognition/evolution/` (#365 — landed)
-- New package: `agency-core/.../optimisation/prompt/evolution/` (#366 — pattern to follow for #367)
-- `MemoryHygieneOrchestrator` — `agency-core/.../social/memory/`
-- `MemoryHygieneScheduler` — `agency-core/.../social/memory/`
-- Engine evolution SPIs: `ImprovementProposalSource`, `RegressionEvaluator`, `ImprovementCategoryProvider` — `engine-api`
-- Engine evolution: `engine/runtime-core/.../improvement/EvolutionTicker.java`
+- Design spec: `~/claude/public/casehub/agency/specs/issue-364-swarm-coordination/2026-11-07-multi-swarm-coordination-design.md`
+- Decisions: `~/claude/public/casehub/agency/specs/issue-364-swarm-coordination/363-decisions.md`
+- Implementation plan: `~/claude/public/casehub/agency/plans/2026-11-07-multi-swarm-coordination.md`
+- Queue: `~/claude/public/casehub/agency/.queue` (14 tasks injected)
+- Spec review: `~/reviews/casehub-agency/363-multi-swarm-spec-20261107-081704/`
+- Decision review: `~/reviews/casehub-agency/363-multi-swarm-decision-20261107-081231/`
+- Slot 220: `~/claude/casehub/slots/220/` (engine + agency clones on main)
+- Test issue: agency#423
