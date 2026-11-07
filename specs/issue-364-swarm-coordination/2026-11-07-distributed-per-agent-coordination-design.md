@@ -203,7 +203,7 @@ All tests are plain JUnit 5 + Mockito (no Quarkus runtime, consistent with exist
 
 **Compile-time (agency-core):**
 - Existing: `AgentDecisionLoop`, `DecisionLoopFactory`, `DecisionOutcome`, `SummarisationRunner`, `ContentSummariser`, `StructuredAgentInvoker`
-- New: `AgentObservationProvider` (engine#1314), `StigmergyWriter` (engine#1314)
+- New (provided): `AgentObservationProvider` (engine#1314), `StigmergyWriter` (engine#1314). Both are provided dependencies — `StigmergyWriteBackHandler` and observation feed are no-ops when the engine SPIs are absent (`Instance<T>.isResolvable()` guard).
 
 **YAML module (agentic-yaml):**
 - Existing: `TopologySpec` sealed hierarchy, `PatternCompiler`
