@@ -22,6 +22,6 @@ flyway-next-v: none
   - [x] Batch 3: YAML+Deploy
     - [x] Task 4: TopologySpec.Distributed+Compiler
     - [x] Task 5: Deployment wiring
-  - [ ] Batch 4: Integration
-    - [ ] Task 6: Integration test+schema+docs
+  - [x] Batch 4: Integration
+    - [x] Task 6: Integration test+schema+docs
 - [ ] casehubio/agency#363 — multi-swarm-coordination
