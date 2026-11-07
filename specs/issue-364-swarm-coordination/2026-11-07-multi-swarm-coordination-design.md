@@ -175,16 +175,28 @@ Each swarm subscribes to the bus with a predicate based on its declared interest
 | `ProvisioningChanged` | Not published | Internal resource management, not cross-swarm coordination |
 | `TelemetrySnapshot` | Not published | Monitoring, not coordination |
 
-Domain-specific signals (`Finding`, `ResourceClaim`, `Handoff`) are NOT derived from lifecycle events. They are published programmatically by child topology coordination logic via a `CrossSwarmSignalSink`:
+Domain-specific signals (`Finding`, `ResourceClaim`, `Handoff`) are NOT derived from lifecycle events. They are surfaced by wrapping each child topology's `DecisionOutcomeExecutor` with a `CrossSwarmOutcomeDecorator`:
 
 ```java
-@FunctionalInterface
-public interface CrossSwarmSignalSink {
-    void publish(MultiSwarmSignal signal);
+public class CrossSwarmOutcomeDecorator implements DecisionOutcomeExecutor {
+    private final DecisionOutcomeExecutor delegate;
+    private final CoordinationBus<MultiSwarmSignal> bus;
+    private final MultiSwarmRegistry registry;
+    private final UUID swarmId;
+
+    public CompletionStage<CoordinationFeedback> execute(
+            String agentId, DecisionOutcome outcome, TopologyContext ctx) {
+        if (outcome instanceof DecisionOutcome.WriteBack wb) {
+            extractCrossSwarmSignals(wb).forEach(bus::publish);
+        }
+        return delegate.execute(agentId, outcome, ctx);
+    }
 }
 ```
 
-Child topologies receive a `CrossSwarmSignalSink` during configuration. When a child swarm's coordinator produces a finding that has cross-swarm relevance (e.g., via `DecisionOutcome.WriteBack` containing a cross-swarm observation), the child topology's `DecisionOutcomeExecutor` publishes it through the sink. The sink delegates to `CoordinationBus.publish()`.
+**Wiring:** `MultiSwarmTopology` constructs child topologies (via `MultiSwarmTopologyCompiler` or builder). When each child topology's `configure()` returns a `CoordinationPlan`, the multi-swarm topology wraps the plan's `executor()` with `CrossSwarmOutcomeDecorator` before passing the plan to the engine. This is transparent to child topologies — no API changes to `TopologyContext`, existing builders, or the `DecisionOutcomeExecutor` contract.
+
+The decorator inspects `WriteBack` outcomes for cross-swarm-relevant content: observations whose domain tags overlap with other registered swarms' capabilities (checked via `MultiSwarmRegistry`). Matching observations are published as `MultiSwarmSignal.Finding` or `MultiSwarmSignal.Handoff` to the `CoordinationBus`. The original executor runs unmodified — the decorator only adds the publication side-effect.
 
 ### L1 — Bayesian BJT Relevance Scoring
 
@@ -251,16 +263,10 @@ public record SwarmConclusion(
 **`DomainConsistencyChecker`** — new type in `io.casehub.agency.orchestration.multiswarm`:
 ```java
 public class DomainConsistencyChecker implements ConsistencyChecker<SwarmConclusion> {
-    private final BiPredicate<String, String> contradictionTest;
+    private final VocabularyRegistry registry;
 
-    public static DomainConsistencyChecker vocabulary(VocabularyRegistry registry) {
-        return new DomainConsistencyChecker((a, b) ->
-            registry.areAntonyms(a, b)
-            || structuralNegation(a, b));
-    }
-
-    public static DomainConsistencyChecker exact() {
-        return new DomainConsistencyChecker((a, b) -> !a.equals(b));
+    public DomainConsistencyChecker(VocabularyRegistry registry) {
+        this.registry = registry;
     }
 
     @Override
@@ -270,15 +276,30 @@ public class DomainConsistencyChecker implements ConsistencyChecker<SwarmConclus
         return byDomain.values().stream().noneMatch(group ->
             group.stream().anyMatch(a -> group.stream().anyMatch(b ->
                 !a.key().equals(b.key())
-                && contradictionTest.test(
-                    a.value().conclusion(), b.value().conclusion())
+                && contradict(a.value(), b.value())
             ))
         );
     }
 
+    private boolean contradict(SwarmConclusion a, SwarmConclusion b) {
+        // domain serves as vocabulary URI for term resolution
+        String vocabUri = a.domain();
+        var termA = registry.resolve(vocabUri, a.conclusion());
+        var termB = registry.resolve(vocabUri, b.conclusion());
+        if (termA.isPresent() && termB.isPresent()) {
+            // VocabularyTerm.opposite() returns the antonym if one exists
+            return termA.get().opposite()
+                .map(opp -> opp.value().equals(termB.get().value()))
+                .orElse(false)
+                || termB.get().opposite()
+                    .map(opp -> opp.value().equals(termA.get().value()))
+                    .orElse(false);
+        }
+        // terms don't resolve to vocabulary — fall back to structural negation
+        return structuralNegation(a.conclusion(), b.conclusion());
+    }
+
     private static boolean structuralNegation(String a, String b) {
-        // Conclusions follow "entity:state" pattern.
-        // Same entity, different state = contradiction.
         int colonA = a.indexOf(':'), colonB = b.indexOf(':');
         if (colonA < 0 || colonB < 0) return false;
         return a.substring(0, colonA).equals(b.substring(0, colonB))
@@ -287,10 +308,11 @@ public class DomainConsistencyChecker implements ConsistencyChecker<SwarmConclus
 }
 ```
 
-**Contradiction algorithm:** The `contradictionTest` is a `BiPredicate<String, String>` that determines when two conclusion strings contradict. Two strategies are provided:
+**Contradiction algorithm:** `SwarmConclusion.domain` serves as the vocabulary URI for term resolution via `VocabularyRegistry.resolve(vocabUri, value)`. This is a natural mapping — domains in the multi-swarm context correspond to vocabulary namespaces (e.g., domain "system-health" maps to the `system-health` vocabulary). Three levels of contradiction detection:
 
-1. **`vocabulary()`** — uses `VocabularyRegistry.areAntonyms()` for semantic opposition (e.g., "healthy"/"failing" are vocabulary antonyms), with `structuralNegation()` as fallback for entity:state patterns.
-2. **`exact()`** — any two different conclusions in the same domain contradict. Simple but conservative.
+1. **Vocabulary antonym** — both conclusions resolve to `VocabularyTerm` and one is the `opposite()` of the other (e.g., "healthy"/"failing" declared as antonyms in the vocabulary). Checked bidirectionally since `opposite()` may not be symmetric.
+2. **Structural negation** — conclusions follow "entity:state" pattern; same entity prefix with different state suffix is contradictory (e.g., "node-7:healthy" vs "node-7:degraded"). Used as fallback when vocabulary resolution fails.
+3. **Custom** — the builder's `consistencyChecker()` method accepts any `ConsistencyChecker<SwarmConclusion>` for domains with specialized semantics that don't fit either strategy.
 
 Custom contradiction logic is supplied via the builder's `consistencyChecker()` method for domains with specialized semantics.
 
@@ -392,7 +414,7 @@ private CompletionStage<CoordinationFeedback> executeCoordination(
 }
 ```
 
-**Child topology composition:** Each child swarm has its own `CoordinationTopology` that produces its own `CoordinationPlan`. The multi-swarm plan operates independently — it handles ONLY cross-swarm coordination. Child plans handle intra-swarm coordination. The engine runs both plans independently. `MultiSwarmTopology` does not aggregate or wrap child plans.
+**Child topology composition:** Each child swarm has its own `CoordinationTopology` that produces its own `CoordinationPlan`. The multi-swarm plan handles ONLY cross-swarm coordination; child plans handle intra-swarm coordination. `MultiSwarmTopology` wraps each child plan's `DecisionOutcomeExecutor` with `CrossSwarmOutcomeDecorator` (see §Event-to-Signal Transformation) to surface domain-specific signals, then passes the wrapped plan to the engine. The engine runs child plans and the meta-coordination plan independently.
 
 **`AgentProvider` resolution:** The builder's `@Nullable AgentProvider` controls L3 enablement. `TopologyContext.agentProvider()` is NOT used — multi-swarm follows the existing convention where strategies are wired at construction time (as `CentralisedTopology` does with its routing/aggregation strategies). If the builder's provider is null, L3 is disabled and the heuristic fallback handles all coordination mechanically.
 
@@ -431,7 +453,7 @@ MultiSwarmTopology.builder()
     .registry(registry)
     .relevanceNetwork(RelevanceNetworks.standard())
     .escalationNetwork(EscalationNetworks.standard())
-    .consistencyChecker(DomainConsistencyChecker.vocabulary(vocabRegistry))
+    .consistencyChecker(new DomainConsistencyChecker(vocabRegistry))
     .relevanceThreshold(0.7)
     .escalationThreshold(0.8)
     .convergenceThreshold(0.85)
@@ -444,7 +466,7 @@ MultiSwarmTopology.builder()
 1. Engine fires `SwarmCoordinationEvent` per swarm (now with `swarmId`)
 2. `MultiSwarmListenerBridge` (agency, implements `SwarmCoordinationListener`) receives events from all swarms
 3. Lifecycle events → `MultiSwarmSignal.Progress`/`Completion` (see §Event-to-Signal Transformation table)
-4. Domain-specific signals → published by child topologies via `CrossSwarmSignalSink`
+4. Domain-specific signals → surfaced by `CrossSwarmOutcomeDecorator` wrapping child topology executors
 5. All signals published to shared `CoordinationBus` (L0)
 6. Each swarm's `OnlineParameterUpdater` → `BayesInstance` scores incoming signals (L1)
 7. Amplified signals → `ObservationEvent` fed to the meta-coordination loop
@@ -546,7 +568,7 @@ Filed as agency#423. Behavioral e2e tests across all tiers:
 - L1 BJT relevance scoring with evidence accumulation via `OnlineParameterUpdater`
 - L1→L2 escalation gate threshold crossing
 - L2 `BeliefSet.revise()` conflict detection with `DomainConsistencyChecker`
-- L2 contradiction detection: vocabulary-backed antonyms and structural negation
+- L2 contradiction detection: `VocabularyTerm.opposite()` antonym path, structural negation fallback, custom checker
 - L3 LLM mediation (mocked AgentProvider)
 - `configure()` plan creation and meta-coordination loop lifecycle
 - Full tiered path scenarios (handoff, conflict, hierarchical, resource contention)
@@ -554,7 +576,7 @@ Filed as agency#423. Behavioral e2e tests across all tiers:
 - Registry lifecycle: registration notification → updater creation, deregistration → cleanup
 - Thread safety: concurrent signal publishing and scoring
 - Hierarchical composition: parent observer, sibling tiered protocol, bottom-up convergence
-- `CrossSwarmSignalSink`: child topology signal publication
+- `CrossSwarmOutcomeDecorator`: child topology outcome interception and signal publication
 
 No mocks of core coordination types. Mock only external boundaries (AgentProvider, engine SPIs).
 
