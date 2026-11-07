@@ -1,7 +1,7 @@
 # Work Plan — issue-376-wire-member-provisioning-events
 
 ## State
-branch: issue-364-swarm-coordination
+branch: 
 status: active
 project-sha: 
 date: 
@@ -13,15 +13,5 @@ flyway-next-v: none
 
 ## Queue
 - [x] casehubio/agency#376 — Issue #376
-- [ ] casehubio/agency#361 — distributed-per-agent-LLM-coordination ← active
-  - [x] Batch 1: Reasoner+Prompts
-    - [x] Task 1: DistributedAgentReasoner
-    - [x] Task 2: Prompt sections
-  - [x] Batch 2: Topology+WriteBack
-    - [x] Task 3: DistributedTopology+Builder+WriteBack
-  - [x] Batch 3: YAML+Deploy
-    - [x] Task 4: TopologySpec.Distributed+Compiler
-    - [x] Task 5: Deployment wiring
-  - [x] Batch 4: Integration
-    - [x] Task 6: Integration test+schema+docs
-- [ ] casehubio/agency#363 — multi-swarm-coordination
+- [x] casehubio/agency#361 — distributed-per-agent-LLM-coordination
+- [ ] casehubio/agency#363 — multi-swarm-coordination ← active
