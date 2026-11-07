@@ -12,6 +12,6 @@ design-section-hashes:
 flyway-next-v: none
 
 ## Queue
-- [ ] casehubio/agency#376 — Issue #376 ← active
-- [ ] casehubio/agency#361 — distributed-per-agent-LLM-coordination
+- [x] casehubio/agency#376 — Issue #376
+- [ ] casehubio/agency#361 — distributed-per-agent-LLM-coordination ← active
 - [ ] casehubio/agency#363 — multi-swarm-coordination
