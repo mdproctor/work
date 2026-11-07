@@ -130,13 +130,83 @@ Post-implementation audit to verify seam is clean.
 **Exploration:** quick
 **Status:** captured
 
-## D10: Testing — separate behavioral e2e issue
+## D10: Testing — TDD core paths, hardening in #423
 
-**Choice:** Filed agency#423 for thorough behavioral end-to-end tests. Tests must verify runtime behavior (signal delivery, BJT score updates, escalation triggers, conflict detection outcomes), not just structural loading. No mocks of core coordination types.
+**Choice:** Core graduated-path tests (L0→L1, L1→L2, L2→L3, full path) are written test-first during #363 implementation (TDD). agency#423 specifies additional hardening, edge cases, and stress scenarios beyond the core paths.
 **Alternatives:**
-- Inline tests only — test as we build each type. Risks missing cross-component behavioral interactions.
-**Rationale:** The graduated protocol's value is in the *interaction* between levels — L0 signal → L1 classification → L2 escalation → L3 resolution. These interactions must be tested end-to-end.
-**Trade-offs:** Separate issue adds coordination overhead. Mitigated by clear test scenario specification in #423.
-**Sources:** agency#423
+- All tests in #423 — risks implementation shaping tests rather than tests driving implementation.
+- All tests inline — risks missing the e2e cross-component scenarios that #423 specifies.
+**Rationale:** Platform convention: "Tests are part of implementation, not a phase after it." Core graduated-path tests validate the design during implementation. #423 provides the comprehensive test matrix for hardening.
+**Trade-offs:** Core tests duplicated across #363 TDD and #423 specification. Acceptable — TDD tests are the source of truth, #423 adds coverage.
+**Sources:** agency#423, design-implementation.md (TDD convention)
 **Exploration:** quick
-**Status:** captured
+**Status:** revised (from decision review R1-08)
+
+## D11: Cross-case scope — designed-for, deferred from v1
+
+**Choice:** v1 implementation targets same-case specialisation and hierarchical composition. Cross-case collaboration is designed-for (the SPI supports it via `allActive()` and cross-case `SwarmDescriptor` queries) but the concrete implementation and testing are deferred. D3's registry is per-case in v1.
+**Alternatives:**
+- Implement all three patterns in v1 — adds cross-case complexity (tenancy isolation, global registry, lifecycle management) without a validated use case.
+- Same-case only, no cross-case SPI — simpler SPI but requires redesign when cross-case is needed.
+**Rationale:** No concrete cross-case scenario has been articulated (R1-09). The SPI's `allActive()` method ensures cross-case can be added without breaking the API. Per-case registry avoids tenancy isolation and global lifecycle concerns in v1.
+**Trade-offs:** Cross-case is deferred. Mitigated by SPI design that supports it without redesign.
+**Depends on:** D1
+**Sources:** D1, D3, R1-04, R1-09
+**Exploration:** quick
+**Status:** captured (from decision review)
+
+## D12: BJT/BeliefSet integration boundary
+
+**Choice:** BJT escalation gate produces a `CrossSwarmEscalation` record containing: source swarm ID, target swarm ID, escalation type (CONFLICT, DEPENDENCY, RESOURCE_CONTENTION), P(escalate) posterior, and the top-N evidence contributions (from `ExplanationEngine`). This record is the input to BeliefSet processing.
+
+BeliefSet models each swarm's conclusions as `Belief<SwarmConclusion>` where `SwarmConclusion` is a record of (swarmId, domain, conclusion, confidence). The `ConsistencyChecker<SwarmConclusion>` compares conclusions within the same domain — two conclusions in the same domain with opposing valence are contradictory.
+
+Feedback: BeliefSet contraction outcomes (which beliefs were contracted) feed back into the BJT via `OnlineParameterUpdater` — if L2 confirms a conflict, the L1 escalation gate's prior for that swarm pair is updated to escalate faster next time. If L2 finds no contradiction (false alarm), the prior is updated to be more conservative.
+**Alternatives:**
+- No explicit boundary — let implementation figure it out. Risks inconsistent integration.
+- BJT only, no BeliefSet — loses formal contradiction identification.
+**Rationale:** The boundary must be explicit because BJT (probability) and BeliefSet (logic) speak different languages. The `CrossSwarmEscalation` record is the translation layer. `ConsistencyChecker` provides domain-specific contradiction logic without coupling BeliefSet to any particular domain.
+**Trade-offs:** Additional record types and the consistency checker SPI. Necessary complexity.
+**Depends on:** D2, D5
+**Sources:** BayesInstance.marginalize(), ExplanationEngine.explain(), BeliefSet.revise(), ConsistencyChecker<T>, OnlineParameterUpdater
+**Exploration:** deep-analysis
+**Status:** captured (from decision review R1-05)
+
+## D13: Signal schema and shared vocabulary
+
+**Choice:** `MultiSwarmSignal` payload is a sealed interface with typed variants:
+- `FindingSignal(String domain, String conclusion, double confidence, Map<String, Object> evidence)`
+- `ProgressSignal(SwarmProgress progress)`
+- `ResourceClaimSignal(Set<String> agentIds, Set<String> capabilities)`
+- `CompletionSignal(String domain, Object result)`
+- `HandoffSignal(String domain, Object payload, Set<String> requiredCapabilities)`
+
+Domain tags use eidos `VocabularyTerm` references for cross-swarm compatibility. Capability tags use the existing engine-api capability vocabulary.
+
+L1 BJT `CapabilityOverlap` and `DomainMatch` nodes use set intersection over these vocabulary-backed tags.
+
+L2 `ConsistencyChecker<SwarmConclusion>` compares `FindingSignal` conclusions within the same domain using vocabulary-backed term equivalence.
+**Alternatives:**
+- Untyped Object payload — no schema enforcement, BJT and BeliefSet can't reason about content.
+- String-based ad hoc tags — works for L0 predicate matching but insufficient for L1/L2 reasoning.
+**Rationale:** The graduated protocol requires structured signal content for L1 relevance scoring and L2 conflict detection. Sealed interface enforces exhaustive handling. Eidos vocabulary provides cross-swarm term equivalence without swarms needing to agree on string conventions.
+**Trade-offs:** Sealed interface constrains signal extensibility. Mitigated by `HandoffSignal` with generic payload for domain-specific content.
+**Sources:** eidos VocabularyRegistry, VocabularyTerm, TopologySpec.RolePolicySpec.vocabulary
+**Exploration:** quick
+**Status:** captured (from decision review R1-07)
+
+## D14: L3 conflict resolution heuristic fallback
+
+**Choice:** When L3 LLM mediation fails (budget exhaustion, timeout, invocation error), the fallback strategy is:
+1. **Conflict:** Both conclusions retained with a `DISPUTED` tag. Neither overwrites the other. Escalation to human via existing oversight gate mechanism (`OversightGateService`).
+2. **Resource contention:** First-claimer wins. Contending swarm is notified with alternative capabilities.
+3. **Joint decision:** Defer to the swarm with higher convergence score (`SwarmProgress.consensusScore()`). Lower-scoring swarm receives the decision as an external constraint.
+4. **Handoff:** Retry with exponential backoff. After 3 failures, mark handoff as blocked and notify both swarms.
+**Alternatives:**
+- Last-writer-wins for all failure types — simple but loses minority conclusions.
+- Always escalate to human — safe but blocks autonomy.
+**Rationale:** Each failure type has different consequences. Conflict resolution must preserve both positions (information loss is worse than ambiguity). Resource contention needs a deterministic tiebreaker. Joint decisions need a quality-based fallback.
+**Trade-offs:** Multiple fallback strategies increase implementation complexity. Mitigated by each being simple and independently testable.
+**Sources:** SwarmFallbackStrategy (existing fallback patterns), OversightGateService (human escalation), SwarmProgress.consensusScore()
+**Exploration:** quick
+**Status:** captured (from decision review R1-10)
