@@ -6,10 +6,10 @@
 
 ## Overview
 
-Coordination across multiple swarm instances running within the same case or across cases. Three use cases — same-case specialisation, cross-case collaboration, and hierarchical composition — served by a single layered abstraction.
+Coordination across multiple swarm instances running within the same case or across cases. Two use cases for v1 — same-case specialisation and hierarchical composition — served by a single layered abstraction. Cross-case collaboration is designed-for at the SPI level (`allActive()`, cross-case `SwarmDescriptor`) but deferred from v1 implementation (no concrete use case yet).
 
 The design follows two architectural principles:
-1. **Graduated coordination** — each coordination concern uses the cheapest mechanism that can handle it, from zero-cost broadcast (L0) to expensive LLM mediation (L3).
+1. **Tiered coordination** — each coordination concern uses the cheapest mechanism that can handle it, from zero-cost broadcast (L0) to expensive LLM mediation (L3).
 2. **Mechanical base, LLM enhancement** — the core coordination works without LLMs using rules + Bayesian BJT. LLM features activate optionally for L3 judgment calls.
 
 ## Engine/Agency Boundary
@@ -37,17 +37,45 @@ public interface MultiSwarmRegistry {
     void deregister(UUID swarmId);
     void updateInterests(UUID swarmId, Set<String> capabilities);
     List<SwarmDescriptor> activeSwarms(UUID caseId);
-    List<SwarmDescriptor> allActive();
+    List<SwarmDescriptor> allActive();  // cross-case support (deferred from v1)
     List<SwarmDescriptor> children(UUID parentSwarmId);
 }
 ```
 
-**`SwarmCoordinationListener` extension** — add `swarmId` to all callbacks:
+**`SwarmCoordinationListener` extension** — add `swarmId` to all 7 callbacks:
 ```java
+default void onSwarmInitialised(UUID caseId, UUID swarmId, SwarmProgress progress) {}
+default void onRoleChanged(UUID caseId, UUID swarmId, List<DetectedRole> roles, SwarmProgress progress) {}
+default void onTeamChanged(UUID caseId, UUID swarmId, List<DetectedTeam> teams, SwarmProgress progress) {}
 default void onProgressUpdated(UUID caseId, UUID swarmId, SwarmProgress progress) {}
-default void onMemberCompleted(UUID caseId, UUID swarmId, String agentId, Object result) {}
-// etc. for all 7 callbacks
+default void onMemberCompleted(UUID caseId, UUID swarmId, String agentId) {}
+default void onProvisioningChanged(UUID caseId, UUID swarmId, int currentSize, int maxSize) {}
+default void onTelemetrySnapshot(UUID caseId, UUID swarmId, List<SwarmTelemetry> telemetry) {}
 ```
+
+**Migration path for `swarmId` addition:**
+1. `SwarmProvisioner` (engine-runtime) generates a `UUID swarmId` per provisioning cycle and passes it through all listener callbacks.
+2. `SwarmCoordinationListenerBridge` (agency) threads `swarmId` through to `SwarmEventSource`.
+3. All 6 `SwarmCoordinationEvent` records gain a `swarmId` field.
+4. All 6 `CoordinationTopology` implementations update their `onSwarmEvent()` pattern matches. Existing single-swarm topologies ignore the `swarmId` — they continue to operate on the single swarm in their scope.
+5. `SwarmEventSource` gains a `swarmId` field.
+
+This is a breaking API change. All call sites update mechanically — no design decisions at each site.
+
+**`TopologyType.MULTI_SWARM`** — new enum value in engine-api:
+```java
+MULTI_SWARM {
+    public DecisionAuthority deriveAuthority(StructuralRole role) {
+        return switch (role) {
+            case INITIATOR -> DecisionAuthority.CENTRAL;
+            case CONTRACTOR -> DecisionAuthority.LOCAL;
+            case PEER -> DecisionAuthority.COORDINATED;
+        };
+    }
+}
+```
+
+Multi-swarm is a meta-topology that composes child topologies but is itself a topology type — it defines how agents across multiple swarms coordinate. `HYBRID` semantics for authority derivation (all roles valid).
 
 **Move `SwarmCoordinationEvent`** sealed hierarchy from agency to engine-api — it contains only engine-api types.
 
@@ -61,78 +89,163 @@ public interface CrossSwarmConvergenceEvaluator {
 
 ### Engine runtime additions
 
-- In-memory `MultiSwarmRegistry` implementation (per-case scoped)
-- `SwarmProvisioner` passes `swarmId` through all `SwarmCoordinationListener` callbacks
+- In-memory `MultiSwarmRegistry` implementation (per-case scoped in v1; `allActive()` returns only the current case's swarms)
+- `SwarmProvisioner` generates `swarmId` per provisioning and passes through all `SwarmCoordinationListener` callbacks
 - Default `CrossSwarmConvergenceEvaluator` — all swarms individually converged = overall converged
 
 ### Agency additions
 
 Everything below sits in a new package: `io.casehub.agency.orchestration.multiswarm`.
 
-## Graduated Coordination Protocol
+## Tiered Coordination Protocol
 
 ### L0 — Shared Observation Space
 
-All swarms publish progress and findings to a shared `EventStreamBus<MultiSwarmSignal>`. Pure rule-based predicate matching on capability tags for routing.
+All swarms publish progress and findings to a shared `CoordinationBus<MultiSwarmSignal>`. Pure rule-based predicate matching on capability tags for routing.
 
+**`CoordinationBus<S>`** — purpose-built coordination signal bus (not the summarisation `EventStreamBus`):
 ```java
-public record MultiSwarmSignal(
-    UUID sourceSwarmId,
-    String signalType,   // "finding", "progress", "completion", "resource-claim"
-    Set<String> domainTags,
-    Object payload,
-    long timestamp
-) {}
+public class CoordinationBus<S> {
+    void subscribe(Predicate<S> filter, Consumer<S> callback);
+    void publish(S signal);
+    void unsubscribe(Consumer<S> callback);
+    List<S> replayBuffer();  // bounded ring buffer for cold start
+}
 ```
+
+Design differences from `EventStreamBus`:
+- No `LevelEvent` wrapper — signals are published and received as-is (no cargo-culted `EventLevel`/`tenancyId`)
+- Async delivery — `publish()` dispatches to subscribers via a shared executor (non-blocking for the publisher)
+- `unsubscribe()` for cleanup on swarm deregistration
+- Built-in bounded ring buffer for cold start replay (configurable size, independent of summarisation drain lifecycle)
+
+**`MultiSwarmSignal`** — sealed signal hierarchy with typed payloads:
+```java
+public sealed interface MultiSwarmSignal {
+    UUID sourceSwarmId();
+    Set<String> domainTags();
+    long timestamp();
+
+    record Finding(UUID sourceSwarmId, Set<String> domainTags, long timestamp,
+                   String domain, String conclusion, double confidence,
+                   Map<String, Object> evidence) implements MultiSwarmSignal {}
+
+    record Progress(UUID sourceSwarmId, Set<String> domainTags, long timestamp,
+                    SwarmProgress progress) implements MultiSwarmSignal {}
+
+    record ResourceClaim(UUID sourceSwarmId, Set<String> domainTags, long timestamp,
+                         Set<String> agentIds, Set<String> capabilities) implements MultiSwarmSignal {}
+
+    record Completion(UUID sourceSwarmId, Set<String> domainTags, long timestamp,
+                      String domain, Object result) implements MultiSwarmSignal {}
+
+    record Handoff(UUID sourceSwarmId, Set<String> domainTags, long timestamp,
+                   String domain, Object payload,
+                   Set<String> requiredCapabilities) implements MultiSwarmSignal {}
+}
+```
+
+Domain tags use eidos `VocabularyTerm` references for cross-swarm compatibility. Capability tags use the existing engine-api capability vocabulary.
 
 Each swarm subscribes to the bus with a predicate based on its declared interests. Zero inference cost.
 
-**Cold start:** On late registration, replay recent signals from the bus (bounded window via `EventAccumulator.peekBuffer()`).
+**Cold start:** On late registration, replay recent signals from the `CoordinationBus` ring buffer. The ring buffer is owned by the coordination bus, sized via builder configuration, and is independent of the summarisation pipeline's `EventAccumulator` drain lifecycle.
 
 ### L1 — Bayesian BJT Relevance Scoring
 
 When an L0 signal passes the predicate filter, the BJT scores its relevance to the receiving swarm.
 
-**Network structure:** Per-swarm `BayesInstance` with nodes for:
-- `CapabilityOverlap` — fraction of shared capabilities between source and receiver
-- `DomainMatch` — domain tag intersection
-- `SignalStrength` — source signal confidence
-- `HistoricalRelevance` — past signals from this source that led to action
-- **`Relevant`** — target query node
+**BJT runtime objects:**
 
-The BJT computes `P(Relevant | observations)` via incremental propagation. Signals above a configurable threshold are **amplified** — passed to the swarm's coordinator with elevated priority.
+Per-swarm-pair relevance scoring uses `OnlineParameterUpdater` from neocortex inference-bayes:
+- One `OnlineParameterUpdater` per receiving swarm, constructed from a `BayesNetwork` defining the relevance model
+- `OnlineParameterUpdater.getInstance()` provides the `BayesInstance` for inference
+- `OnlineParameterUpdater.update()` handles online learning (already `synchronized` — thread-safe)
 
-**Learning:** When an amplified signal leads to a useful action (positive feedback) or is ignored (negative), the `OnlineParameterUpdater` adjusts CPTs with exponential decay. Future similar signals score higher or lower accordingly.
+`MultiAgentComposition` (neocortex) provides network structure metadata — which swarms are "agents" in the composition, what common knowledge variables they share. It is not an inference engine; it describes the composition structure that informs how junction trees relate.
+
+**Network structure per receiving swarm:**
+```
+BayesNetwork with nodes:
+  - CapabilityOverlap  — fraction of shared capabilities between source and receiver
+  - DomainMatch        — domain tag intersection (vocabulary-backed term equivalence)
+  - SignalStrength      — source signal confidence
+  - HistoricalRelevance — past signals from this source that led to action
+  - Relevant           — target query node
+```
+
+The `BayesInstance` (from `OnlineParameterUpdater.getInstance()`) computes `P(Relevant | observations)` via `setLikelyhood()` + `globalUpdate()` + `marginalize("Relevant")`. Signals above a configurable threshold are **amplified** — passed to the swarm's coordinator with elevated priority.
+
+**Learning:** When an amplified signal leads to a useful action (positive feedback) or is ignored (negative), the `OnlineParameterUpdater.update()` adjusts CPTs with exponential decay. Future similar signals score higher or lower accordingly.
+
+**Thread safety:** `BayesInstance.globalUpdate()` mutates internal `CliqueState` and `SeparatorState` arrays and is not thread-safe. Each receiving swarm's relevance scoring is single-threaded: signals for a given receiver are processed sequentially by that receiver's scoring thread. The `OnlineParameterUpdater` is `synchronized` for learning updates.
 
 ### L1→L2 — Bayesian Escalation Gate
 
-A separate BJT network accumulates evidence for escalation:
-- `ConflictIndicators` — contradictory conclusions from different swarms
-- `ResourceContention` — overlapping agent claims
-- `DependencySignals` — one swarm's output is another's input
-- **`EscalateNeeded`** — target query node
+A separate `OnlineParameterUpdater` (per receiving swarm) accumulates evidence for escalation:
+```
+BayesNetwork with nodes:
+  - ConflictIndicators    — contradictory conclusions from different swarms
+  - ResourceContention    — overlapping agent claims
+  - DependencySignals     — one swarm's output is another's input
+  - EscalateNeeded        — target query node
+```
 
-Multiple weak signals update the posterior incrementally. Escalation triggers when `P(EscalateNeeded)` crosses threshold. This naturally handles the "three weak signals = one strong signal" pattern.
+Multiple weak signals update the posterior incrementally via `OnlineParameterUpdater.update()`. Escalation triggers when `P(EscalateNeeded)` (via `marginalize("EscalateNeeded")`) crosses threshold. This naturally handles the "three weak signals = one strong signal" pattern.
 
 ### L2 — Conflict Detection + Direct Notification
 
 When the escalation gate triggers, two things happen:
 
-1. **BeliefSet conflict detection:** The swarm's conclusions are modelled as beliefs in a `BeliefSet<SwarmConclusion>`. `AGM contraction` identifies which beliefs contradict. This gives the L3 mediator structured input (which beliefs conflict, what minimum contraction resolves it) rather than raw signals.
+1. **BeliefSet conflict detection:** Each swarm's conclusions are modelled as `Belief<SwarmConclusion>` in a `BeliefSet<SwarmConclusion>`.
 
-2. **Direct notification:** A targeted one-shot notification to the specific swarm(s) involved. Lighter than a full channel — just a signal with a payload and priority.
+**`SwarmConclusion`** — the type parameter driving L2:
+```java
+public record SwarmConclusion(
+    UUID swarmId,
+    String domain,
+    String conclusion,
+    double confidence
+) {}
+```
+
+**Mapping to `Belief<SwarmConclusion>`:**
+- `key()` — `swarmId + ":" + domain` (unique per swarm per domain)
+- `entrenchment()` — derived from `confidence` as `(int)(confidence * 100)`. Higher confidence = higher entrenchment = harder to contract.
+
+**`ConsistencyChecker<SwarmConclusion>`** — determines contradiction:
+```java
+ConsistencyChecker<SwarmConclusion> checker = beliefs -> {
+    var byDomain = beliefs.all().stream()
+        .collect(Collectors.groupingBy(b -> b.value().domain()));
+    return byDomain.values().stream().noneMatch(group ->
+        group.stream().anyMatch(a -> group.stream().anyMatch(b ->
+            !a.key().equals(b.key())
+            && contradict(a.value().conclusion(), b.value().conclusion())
+        ))
+    );
+};
+```
+
+Contradiction is domain-specific — two conclusions in the same domain with opposing valence (e.g., "entity-X:healthy" vs "entity-X:failing"). Vocabulary-backed term equivalence (eidos `VocabularyTerm`) provides semantic comparison.
+
+**Conflict detection uses `BeliefSet.revise()`** (not `contract()`): `revise()` takes the new belief and a `ConsistencyChecker`, detects inconsistency, and performs minimum contraction to restore consistency — removing least-entrenched beliefs first. The delta between the pre-revision and post-revision belief sets identifies exactly which beliefs were contracted and why, providing the structured input for L3.
+
+**Feedback loop:** BeliefSet contraction outcomes feed back into the escalation gate's `OnlineParameterUpdater`: if L2 confirms a conflict, the escalation gate's prior for that swarm pair is updated to escalate faster next time. False alarms update the prior to be more conservative.
+
+2. **Direct notification:**
 
 ```java
 public record CrossSwarmNotification(
     UUID sourceSwarmId,
     UUID targetSwarmId,
     NotificationType type,  // CONFLICT, DEPENDENCY, RESOURCE_CONTENTION, HANDOFF
-    Object payload,
+    MultiSwarmSignal trigger,  // the signal that triggered escalation (typed, not Object)
     double confidence       // from BJT posterior
 ) {}
 ```
 
-**MultiAgentComposition (neocortex):** Each swarm gets its own junction tree in a `MultiAgentComposition`. Common knowledge variables are shared. `BeliefDivergence` detection (KL divergence between swarm junction trees) feeds into BeliefSet contraction — high divergence on shared variables indicates a conflict worth escalating.
+**`MultiAgentComposition` (neocortex):** Provides the composition structure for multi-swarm junction trees. Common knowledge variables are shared across the composition. `BeliefDivergence` detection (KL divergence between swarm junction trees via `NetworkComposition` slot comparison) feeds into BeliefSet revision — high divergence on shared variables indicates a conflict worth escalating.
 
 ### L3 — LLM-Mediated Resolution
 
@@ -144,7 +257,13 @@ When L2 confirms a conflict or joint decision is needed, open a channel with a p
 
 The `ExplanationEngine` from neocortex provides the LLM mediator with ranked evidence influence — which signals most strongly support each swarm's position.
 
-**Budget:** L3 calls are governed by the existing `AutonomyBudgetPool`. When budget is exhausted, fall back to heuristic resolution (last-writer-wins or merge-without-synthesis).
+**Budget:** L3 calls are governed by the existing `AutonomyBudgetPool`. When budget is exhausted, fall back to heuristic resolution (see Degradation).
+
+**Heuristic fallback per conflict type (when L3 unavailable or budget exhausted):**
+1. **Conflict:** Both conclusions retained with `DISPUTED` tag. Neither overwrites the other. Escalation to human via `OversightGateService`.
+2. **Resource contention:** First-claimer wins. Contending swarm notified with alternative capabilities.
+3. **Joint decision:** Defer to swarm with higher `SwarmProgress.consensusScore()`. Lower-scoring swarm receives the decision as external constraint.
+4. **Handoff:** Retry with exponential backoff. After 3 failures, mark as blocked and notify both swarms.
 
 ## MultiSwarmTopology
 
@@ -153,23 +272,63 @@ Single `CoordinationTopology` implementation with optional LLM enhancement.
 ```java
 public class MultiSwarmTopology implements CoordinationTopology {
     private final MultiSwarmRegistry registry;
-    private final EventStreamBus<MultiSwarmSignal> signalBus;
-    private final MultiAgentComposition bjtComposition;  // neocortex
-    private final BeliefSet<SwarmConclusion> beliefSet;
-    private final @Nullable AgentProvider agentProvider;  // optional LLM
-    
-    // L0: rule-based signal routing
-    // L1: BJT relevance scoring via bjtComposition
-    // L2: BeliefSet conflict detection + notification
+    private final CoordinationBus<MultiSwarmSignal> signalBus;
+    private final Map<UUID, OnlineParameterUpdater> relevanceUpdaters;  // per receiving swarm
+    private final Map<UUID, OnlineParameterUpdater> escalationUpdaters; // per receiving swarm
+    private final MultiAgentComposition composition;                    // network structure metadata
+    private volatile BeliefSet<SwarmConclusion> beliefSet;              // AtomicReference semantics via volatile
+    private final ConsistencyChecker<SwarmConclusion> consistencyChecker;
+    private final @Nullable AgentProvider agentProvider;                // optional LLM
+
+    // L0: rule-based signal routing via CoordinationBus
+    // L1: BJT relevance scoring via per-swarm OnlineParameterUpdater → BayesInstance
+    // L2: BeliefSet conflict detection via revise() + ConsistencyChecker
     // L3: LLM mediation (only if agentProvider != null)
 }
 ```
 
-### Configuration
+### Builder
+
+```java
+public class MultiSwarmTopologyBuilder {
+    // Required
+    private MultiSwarmRegistry registry;
+    private BayesNetwork relevanceNetwork;      // network structure for L1 scoring
+    private BayesNetwork escalationNetwork;     // network structure for L1→L2 gate
+    private ConsistencyChecker<SwarmConclusion> consistencyChecker;
+
+    // Optional with defaults
+    private double relevanceThreshold = 0.7;
+    private double escalationThreshold = 0.8;
+    private double convergenceThreshold = 0.85;
+    private int replayBufferSize = 100;
+    private @Nullable AgentProvider agentProvider;       // enables L3
+    private @Nullable MultiAgentComposition composition; // enables belief divergence
+
+    public MultiSwarmTopologyBuilder registry(MultiSwarmRegistry registry) { ... }
+    public MultiSwarmTopologyBuilder relevanceNetwork(BayesNetwork network) { ... }
+    public MultiSwarmTopologyBuilder escalationNetwork(BayesNetwork network) { ... }
+    public MultiSwarmTopologyBuilder consistencyChecker(ConsistencyChecker<SwarmConclusion> checker) { ... }
+    public MultiSwarmTopologyBuilder relevanceThreshold(double threshold) { ... }
+    public MultiSwarmTopologyBuilder escalationThreshold(double threshold) { ... }
+    public MultiSwarmTopologyBuilder convergenceThreshold(double threshold) { ... }
+    public MultiSwarmTopologyBuilder replayBufferSize(int size) { ... }
+    public MultiSwarmTopologyBuilder agentProvider(AgentProvider provider) { ... }
+    public MultiSwarmTopologyBuilder composition(MultiAgentComposition composition) { ... }
+    public MultiSwarmTopology build() { ... }
+}
+```
+
+The builder constructs per-swarm `OnlineParameterUpdater` instances lazily — when a swarm registers, a new updater is created from the `relevanceNetwork` and `escalationNetwork` templates via `OnlineParameterUpdater.create(network)`. Deregistration disposes the updater.
+
+### Configuration shorthand
 
 ```java
 MultiSwarmTopology.builder()
     .registry(registry)
+    .relevanceNetwork(RelevanceNetworks.standard())   // factory for the 5-node relevance BJT
+    .escalationNetwork(EscalationNetworks.standard()) // factory for the 4-node escalation BJT
+    .consistencyChecker(DomainConsistencyChecker.vocabulary(vocabRegistry))
     .relevanceThreshold(0.7)
     .escalationThreshold(0.8)
     .convergenceThreshold(0.85)
@@ -181,11 +340,43 @@ MultiSwarmTopology.builder()
 
 1. Engine fires `SwarmCoordinationEvent` per swarm (now with `swarmId`)
 2. `MultiSwarmListenerBridge` (agency, implements `SwarmCoordinationListener`) receives events from all swarms
-3. Events published as `MultiSwarmSignal` to the shared bus (L0)
-4. Each swarm's BJT scores incoming signals (L1)
-5. Amplified signals feed the escalation gate (L1→L2)
-6. On escalation: BeliefSet conflict detection + notification (L2)
+3. Events published as `MultiSwarmSignal` to the shared `CoordinationBus` (L0)
+4. Each swarm's `OnlineParameterUpdater` → `BayesInstance` scores incoming signals (L1)
+5. Amplified signals feed the escalation gate `OnlineParameterUpdater` (L1→L2)
+6. On escalation: `BeliefSet.revise()` conflict detection + `CrossSwarmNotification` (L2)
 7. On confirmed conflict: LLM mediation via channel (L3, if available)
+
+### Swarm Deregistration Cleanup
+
+When `MultiSwarmRegistry.deregister(UUID swarmId)` is called:
+1. Remove the swarm's subscriptions from `CoordinationBus` (via `unsubscribe()`)
+2. Dispose the swarm's relevance and escalation `OnlineParameterUpdater` instances
+3. Remove the swarm's entries from the `BeliefSet` (contract all beliefs keyed to that swarm)
+4. Cancel any pending L3 negotiations involving the swarm
+5. Clean up `CrossSwarmNotification` history referencing the swarm
+
+### Thread Safety
+
+| Component | Strategy |
+|-----------|----------|
+| `CoordinationBus` | `CopyOnWriteArrayList` for subscriptions, async publish via executor |
+| `OnlineParameterUpdater` | Already `synchronized` for `update()`. Per-swarm instances avoid global bottleneck. |
+| `BayesInstance` | Single-threaded per receiving swarm — signals processed sequentially per receiver |
+| `BeliefSet` | Immutable. Current reference via `volatile` field with compare-and-swap update pattern |
+| `MultiSwarmRegistry` | `ConcurrentHashMap` for in-memory implementation |
+
+## Hierarchical Composition
+
+When `SwarmDescriptor.parentSwarmId` is non-null, the swarm participates in a hierarchical composition. Hierarchical multi-swarm differs from agent-level `HierarchicalTopology` — the latter coordinates agents within a single swarm via parent-child agent relationships. Multi-swarm hierarchical composition coordinates swarm instances as units.
+
+**Scope of tiered protocol:**
+- L0–L3 applies between **siblings** (children of the same parent). Peer swarms coordinate via the full tiered protocol.
+- Parent↔child uses an **observer pattern**: parent subscribes to all child signals at L0 (no filtering — parent sees everything from its children). Parent does NOT use L1 relevance scoring for child signals since all child outputs are relevant to the parent's scope.
+- Child swarms do NOT see sibling signals directly — coordination between siblings goes through the tiered protocol, not the parent.
+
+**Convergence:** `CrossSwarmConvergenceEvaluator` treats hierarchical relationships as **bottom-up** — a parent swarm cannot converge until all children have converged. Sibling convergence is independent.
+
+**Escalation:** A child swarm's L2 conflict can escalate to the parent's L3 scope. The parent's mediator has visibility into all children and can resolve cross-child conflicts with broader context.
 
 ## YAML Surface
 
@@ -207,7 +398,7 @@ topology:
     convergenceThreshold: 0.85
 ```
 
-**`TopologySpec.MultiSwarm`** added to the sealed interface:
+**`TopologySpec.MultiSwarm`** added to the existing sealed interface in `agentic-yaml` module (`io.casehub.agency.agentic.yaml.spec.TopologySpec`), alongside the existing variants (Swarm, Hive, Mesh, Many, Distributed):
 ```java
 record MultiSwarm(
     @Nullable String authority,
@@ -216,17 +407,20 @@ record MultiSwarm(
 ) implements TopologySpec {}
 ```
 
-**`MultiSwarmTopologyCompiler`** compiles the YAML spec into a `MultiSwarmTopology`, recursively compiling child swarm specs via the existing topology compilers.
+`TopologySpec` lives in the `agentic-yaml` module (not `agency-core`). The sealed interface already exists with 5 variants. Adding `MultiSwarm` follows the established pattern — new variant, new `@Type` annotation in the `@JsonSubTypes` list.
+
+**`MultiSwarmTopologyCompiler`** compiles the YAML spec into a `MultiSwarmTopology`, recursively compiling child swarm specs via the existing topology compilers (`HiveTopologyCompiler`, `DistributedTopologyCompiler`, etc.).
 
 ## Degradation
 
 | Failure | Fallback |
 |---------|----------|
-| BJT propagation error | Skip L1 scoring, pass all L0 signals through (over-amplification, safe) |
+| BJT propagation error | Fall back to L0 predicate matching only — signals pass at **normal** priority (no amplification). Over-inclusive but bounded by the predicate filter. |
 | BeliefSet contraction error | Skip conflict detection, escalate directly to L3 (over-escalation, safe) |
-| L3 LLM budget exhausted | Heuristic resolution (merge without synthesis) |
-| L3 LLM invocation error | Log + continue without resolution. Swarms proceed independently. |
-| Registry unavailable | Fall back to case-scoped implicit discovery |
+| L3 LLM budget exhausted | Per-type heuristic resolution (see §L3 fallback table) |
+| L3 LLM invocation error | Log + per-type heuristic resolution. Swarms proceed with best-effort fallback. |
+
+The `MultiSwarmRegistry` is a required dependency of `MultiSwarmTopology` — registry unavailability is a construction-time error (builder rejects null), not a runtime degradation scenario.
 
 ## Existing Topology Extraction
 
@@ -236,15 +430,17 @@ Post-implementation audit to verify the seam is clean and identify further extra
 
 ## Test Strategy
 
-Filed as agency#423. Behavioral e2e tests across all graduation levels:
-- L0 signal delivery and filtering
-- L1 BJT relevance scoring with evidence accumulation
+Filed as agency#423. Behavioral e2e tests across all tiers:
+- L0 signal delivery, filtering, and cold start replay
+- L1 BJT relevance scoring with evidence accumulation via `OnlineParameterUpdater`
 - L1→L2 escalation gate threshold crossing
-- L2 BeliefSet conflict detection with AGM contraction
+- L2 `BeliefSet.revise()` conflict detection with `ConsistencyChecker<SwarmConclusion>`
 - L3 LLM mediation (mocked AgentProvider)
-- Full graduated path scenarios (handoff, conflict, hierarchical, resource contention)
-- Degradation fallbacks
-- Registry lifecycle
+- Full tiered path scenarios (handoff, conflict, hierarchical, resource contention)
+- Degradation fallbacks (L1 failure → L0-only, L3 budget exhaustion → heuristic)
+- Registry lifecycle including deregistration cleanup
+- Thread safety: concurrent signal publishing and scoring
+- Hierarchical composition: parent observer, sibling tiered protocol, bottom-up convergence
 
 No mocks of core coordination types. Mock only external boundaries (AgentProvider, engine SPIs).
 
@@ -256,13 +452,17 @@ No mocks of core coordination types. Mock only external boundaries (AgentProvide
 - `SwarmCoordinatorBuilder.java` — single-swarm builder pattern
 - `CentralisedTopology.java` — centralised coordination pattern
 - `DistributedTopology.java` — distributed coordination pattern (most recent topology)
-- `TopologySpec.java` — YAML sealed interface
+- `TopologySpec.java` (agentic-yaml) — YAML sealed interface
 - `SwarmCoordinationEvent.java` — event sealed hierarchy (to be moved to engine-api)
 - `SwarmCoordinationListener.java` (engine-api) — lifecycle SPI
 - `BeliefSet.java` — AGM belief revision
-- `MultiAgentComposition` (neocortex inference-bayes) — multi-agent BJT inference
+- `ConsistencyChecker.java` — functional interface for consistency checking
+- `Belief.java` — belief record (key, value, entrenchment)
+- `MultiAgentComposition` (neocortex inference-bayes) — network structure metadata
+- `NetworkComposition` (neocortex inference-bayes) — slot/link DAG composition
 - `BayesInstance` (neocortex inference-bayes) — incremental junction tree runtime
-- `OnlineParameterUpdater` (neocortex inference-bayes) — streaming CPT updates
+- `OnlineParameterUpdater` (neocortex inference-bayes) — streaming CPT updates (synchronized)
 - `ExplanationEngine` (neocortex inference-bayes) — evidence influence ranking
 - `NegotiationProtocol`/`ConversationProtocol` — channel protocols for L3
 - `CoalitionProposal`/`CoalitionEvaluator` — potential cross-swarm team assembly
+- `GraduatedTopology.java` — graduated autonomy (distinct concept — per-agent autonomy levels, not inter-swarm coordination tiers)
