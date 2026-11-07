@@ -14,9 +14,9 @@ flyway-next-v: none
 ## Queue
 - [x] casehubio/agency#376 — Issue #376
 - [ ] casehubio/agency#361 — distributed-per-agent-LLM-coordination ← active
-  - [ ] Batch 1: Reasoner+Prompts
-    - [ ] Task 1: DistributedAgentReasoner
-    - [ ] Task 2: Prompt sections
+  - [x] Batch 1: Reasoner+Prompts
+    - [x] Task 1: DistributedAgentReasoner
+    - [x] Task 2: Prompt sections
   - [ ] Batch 2: Topology+WriteBack
     - [ ] Task 3: DistributedTopology+Builder+WriteBack
   - [ ] Batch 3: YAML+Deploy
