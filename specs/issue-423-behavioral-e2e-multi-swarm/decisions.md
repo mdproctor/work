@@ -21,14 +21,14 @@
 **Exploration:** quick
 **Status:** captured
 
-## D3: YAML round-trip scope
+## D3: YAML round-trip — out of scope
 
-**Choice:** Test existing YAML surface only — deserialize, compile, verify produced topology works
+**Choice:** Drop scenario 6 (YAML round-trip) from this issue
 **Alternatives:**
-- Add `scoringStrategy` field to MultiSwarmCoordinationSpec for BJT-via-YAML — feature addition out of scope for a test issue
-**Rationale:** Issue is about testing existing behavior, not adding features. YAML round-trip proves the full parse → compile → working topology pipeline.
-**Trade-offs:** BJT scoring strategy not exercised via YAML path (requires separate issue)
-**Sources:** MultiSwarmTopologyCompiler.java, MultiSwarmCoordinationSpec.java
+- Include YAML round-trip in this issue — tests a different consumer surface (YAML layer) rather than the Java API
+**Rationale:** Java needs to be tested with Java. YAML is a separate layer that gets its own tests when that layer is reached. These behavioral e2e tests prove the Java API works for a consumer. YAML tests belong with the YAML layer's own test cycle.
+**Trade-offs:** YAML round-trip not covered here, but it's the YAML layer's responsibility
+**Sources:** MultiSwarmTopologyCompiler.java, MultiSwarmTopologyCompilerTest.java (already has 3 tests)
 **Exploration:** quick
 **Status:** captured
 
@@ -45,12 +45,12 @@
 
 ## D5: Module placement
 
-**Choice:** Two test classes in their natural modules — `MultiSwarmBehavioralTest` in agency-core (scenarios 1-5, 7), `MultiSwarmYamlBehavioralTest` in agentic-yaml (scenario 6)
+**Choice:** All tests in agency-core — single `MultiSwarmBehavioralTest` in `agency-core/src/test/`
+**Depends on:** D3 (dropping YAML scenario eliminates the cross-module concern)
 **Alternatives:**
-- All 7 in agentic-yaml — inverts the layering; YAML is a layer over Java, not the source of Java API tests
-- All 7 in agency-core — impossible; agency-core doesn't have the YAML compiler dependency
-**Rationale:** Two different consumer surfaces (Java API vs. YAML) each tested in the module that owns that surface. YAML test proves the YAML surface correctly delegates to the Java API. Java tests prove the Java API works. The YAML layer depends on the Java layer — correct layering preserved.
-**Trade-offs:** Scenario 6 is physically separate from 1-5/7, but it tests a genuinely different consumer experience
-**Sources:** pom.xml module ordering (agency-core → agency → agentic-yaml), MultiSwarmTopologyCompiler.java
+- Split across modules — no longer needed since YAML scenario is out of scope
+**Rationale:** All 6 remaining scenarios use only agency-core types. No agentic-yaml involvement. Lives alongside existing multi-swarm tests.
+**Trade-offs:** None — clean single-module placement
+**Sources:** agency-core/src/test/java/io/casehub/agency/orchestration/multiswarm/ (existing test location)
 **Exploration:** quick
 **Status:** captured
