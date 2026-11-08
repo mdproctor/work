@@ -42,3 +42,15 @@
 **Sources:** TestMultiSwarmRegistry.java, CrossSwarmConvergenceEvaluator (functional interface)
 **Exploration:** quick
 **Status:** captured
+
+## D5: Module placement
+
+**Choice:** Two test classes in their natural modules — `MultiSwarmBehavioralTest` in agency-core (scenarios 1-5, 7), `MultiSwarmYamlBehavioralTest` in agentic-yaml (scenario 6)
+**Alternatives:**
+- All 7 in agentic-yaml — inverts the layering; YAML is a layer over Java, not the source of Java API tests
+- All 7 in agency-core — impossible; agency-core doesn't have the YAML compiler dependency
+**Rationale:** Two different consumer surfaces (Java API vs. YAML) each tested in the module that owns that surface. YAML test proves the YAML surface correctly delegates to the Java API. Java tests prove the Java API works. The YAML layer depends on the Java layer — correct layering preserved.
+**Trade-offs:** Scenario 6 is physically separate from 1-5/7, but it tests a genuinely different consumer experience
+**Sources:** pom.xml module ordering (agency-core → agency → agentic-yaml), MultiSwarmTopologyCompiler.java
+**Exploration:** quick
+**Status:** captured
