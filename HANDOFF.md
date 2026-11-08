@@ -2,48 +2,45 @@
 
 ## Last Session
 
-Completed full design cycle for agency#363 — multi-swarm coordination across swarm instances. 14 decisions captured, light decision review (12 findings, 2 false alarms dismissed, 5 new decisions added), standard spec review (3 rounds, 26 issues, 23 verified and fixed). Implementation plan written with 14 tasks across 3 batches.
+Full multi-swarm coordination implementation, review, and BJT validation across three repos (agency, engine, neocortex). All pushed to remotes.
 
-Key design decisions:
-- Tiered coordination protocol (L0-L3): rules at L0, neocortex BJT for L1 relevance scoring and L1→L2 escalation, AGM BeliefSet for L2 conflict detection, optional LLM for L3 mediation
-- Engine/agency boundary: engine owns identity (SwarmDescriptor), registry (MultiSwarmRegistry SPI), lifecycle events (SwarmCoordinationListener+swarmId), convergence (CrossSwarmConvergenceEvaluator). Agency owns coordination intelligence (BJT, BeliefSet, LLM mediation, MultiSwarmTopology)
-- Single MultiSwarmTopology with optional LLM enhancement — mechanical L0-L2 works without AgentProvider
-- New CoordinationBus (not EventStreamBus — wrong abstraction per spec review)
-- DomainConsistencyChecker using eidos VocabularyRegistry for contradiction detection
-- v1 scope: same-case specialisation + hierarchical composition. Cross-case designed-for but deferred.
+### What was built
+- **14-task implementation** (#363): engine SPIs (SwarmDescriptor, MultiSwarmRegistry, CrossSwarmConvergenceEvaluator, SwarmCoordinationListener swarmId overloads, SwarmCoordinationEvent migration) + agency multiswarm package (CoordinationBus, MultiSwarmSignal, DomainConsistencyChecker, MultiSwarmListenerBridge, CrossSwarmOutcomeDecorator, MultiSwarmTopology with L0-L2 tiered protocol, YAML surface)
+- **12-finding code review** (#424): pipeline wiring gap (F1, critical — components existed but weren't connected), concurrency fix (AtomicReference), lifecycle management (AutoCloseable), and 9 other fixes
+- **Strategy pattern**: RelevanceScorer/EscalationGate interfaces with WeightedRelevanceScorer (default, with online learning) and BjtRelevanceScorer (Bayesian junction tree, conditional independence)
+- **BJT validation** (#437): 87 parameterized tests + 18 adversarial tests = 105 BJT-specific tests. 22K+ exhaustive input space scan. Both strategies proven for calibration, monotonicity, dimensional independence, discrimination, and online learning
+- **neocortex#856 fix**: OnlineParameterUpdater had two bugs — uniform pseudo-count initialization destroyed CPT on first update, and in-place clique potential re-initialization corrupted junction tree state. Fixed with CPT-seeded counts + tree rebuild
 
-Filed agency#423 for behavioral e2e tests (separate from implementation).
+### Key design decisions
+- BJT scoring is generalised (domain-agnostic structural features), no per-domain training needed
+- DomainConsistencyChecker uses entity:state convention — pluggable for domains with different formats
+- Weighted scoring is the default (simple, proven, learning works). BJT is opt-in for conditional independence value
+- L3 LLM mediation designed-for but deferred until a consumer needs it
 
 ## Immediate Next Step
 
-Execute the implementation plan in slot 220 (`~/claude/casehub/slots/220/`). Both engine and agency clones are on main.
+**agency#423 — behavioral e2e tests.** Must complete before any consumer integrates multi-swarm. Tests the public API contract (builder → register → publish → drain) as a consumer would use it. Seven scenarios defined in the issue body.
 
-```
-work-slot next
-```
+After #423: first consumer integration (quarkmind-sc2 suggested — two swarms for macro/micro strategy coordination).
 
-Or start a session targeting slot 220 and run:
-```
-executing-plans ~/claude/public/casehub/agency/plans/2026-11-07-multi-swarm-coordination.md
-```
+## Open Issues
 
-Batch 1 (Engine Foundation) must complete first — agency Batch 2 depends on the engine-api types.
+| # | Title | Priority |
+|---|-------|----------|
+| **#423** | Behavioral e2e tests | **HIGH** — prerequisite for consumer use |
+| #438 | L3 LLM-mediated conflict resolution | Low |
+| #439 | VocabularyRegistry-backed ConsistencyChecker | Low |
+| #440 | Counterfactual learning for scoring/routing | Low |
 
 ## Cross-Module
 
-- **engine** — SwarmDescriptor, MultiSwarmRegistry SPI, SwarmCoordinationListener swarmId extension, TopologyType.MULTI_SWARM, CrossSwarmConvergenceEvaluator, SwarmCoordinationEvent migration from agency. All in slot 220 engine clone.
-- **engine#1259** — SwarmCoordinationListener impl needed for real lifecycle events (pre-existing)
-- **connectors#188** — SherpaVoicePlatform adapter (pre-existing)
-- **neocortex inference-bayes** — provided dependency for BJT types (BayesNetworkBuilder, OnlineParameterUpdater, BayesInstance, MultiAgentComposition)
-- **eidos-api** — provided dependency for VocabularyRegistry (DomainConsistencyChecker)
+- **engine** — 8 commits landed on main (SwarmDescriptor, MultiSwarmRegistry SPI, SwarmCoordinationListener swarmId overloads, CrossSwarmConvergenceEvaluator, InMemoryMultiSwarmRegistry, AllConvergedEvaluator, SwarmCoordinationEvent migration). All pushed.
+- **neocortex** — 2 commits landed on main (OnlineParameterUpdater fix). Pushed.
+- **neocortex#856** — closed, fix verified with 105 agency-side tests
 
 ## References
 
 - Design spec: `~/claude/public/casehub/agency/specs/issue-364-swarm-coordination/2026-11-07-multi-swarm-coordination-design.md`
-- Decisions: `~/claude/public/casehub/agency/specs/issue-364-swarm-coordination/363-decisions.md`
 - Implementation plan: `~/claude/public/casehub/agency/plans/2026-11-07-multi-swarm-coordination.md`
-- Queue: `~/claude/public/casehub/agency/.queue` (14 tasks injected)
-- Spec review: `~/reviews/casehub-agency/363-multi-swarm-spec-20261107-081704/`
-- Decision review: `~/reviews/casehub-agency/363-multi-swarm-decision-20261107-081231/`
-- Slot 220: `~/claude/casehub/slots/220/` (engine + agency clones on main)
-- Test issue: agency#423
+- Blog: `blog/2026-11-07-mdp04-when-swarms-need-to-talk.md` (design), `blog/2026-11-08-mdp01-the-pipeline-that-wasnt-connected.md` (implementation)
+- Slot: `~/claude/casehub/slots/223/` (agency + engine + neocortex clones)
