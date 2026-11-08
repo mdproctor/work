@@ -1,15 +1,15 @@
-# Work Plan — issue-363-multi-swarm-coordination
+# Work Plan — issue-423-behavioral-e2e-multi-swarm
 
 ## State
-branch: issue-363-multi-swarm-coordination
+branch: issue-423-behavioral-e2e-multi-swarm
 state: scaffolded
-project-sha: slot-creation
-date: 2026-11-08
+project-sha: 
+date: 
 issue-repo: casehubio/agency
-covers: 363
-design-repo: project
+covers: 364
+design-repo: 
 design-section-hashes: 
-flyway-next-v: unknown
+flyway-next-v: none
 
 ## Queue
-- [ ] casehubio/agency#363 — Issue #363 ← active
+- [ ] casehubio/agency#423 — Issue #423 ← active

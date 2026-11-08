@@ -1,1 +1,1 @@
-# Design Journal — issue-363-multi-swarm-coordination
+# Design Journal — issue-423-behavioral-e2e-multi-swarm
