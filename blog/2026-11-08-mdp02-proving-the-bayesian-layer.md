@@ -69,13 +69,13 @@ Both strategies are available. The builder defaults to weighted scoring. Consume
 
 ## What this approach costs and what it earns
 
-The Bayesian scorer creates a fresh `BayesInstance` per score call (necessary for thread safety — shared instances corrupt). This allocates clique and separator state arrays, runs evidence propagation, and marginalises. On a five-variable network with a small junction tree, this takes microseconds — but it's not zero.
+Each scorer is per-swarm — the topology creates one on registration. The inference-bayes engine is inherently incremental: junction tree calibration caches clique potentials, and re-propagation only processes dirty subtrees when evidence changes. For the five-variable relevance network, each score call sets four likelihoods and runs propagation in sub-microsecond time. The `OnlineParameterUpdater.getInstance()` creates a fresh `BayesInstance` from the cached junction tree — cheap, since the tree structure and initial potentials are already computed.
 
 The weighted scorer multiplies four doubles and clamps to [0, 1]. Effectively free.
 
-For a multi-swarm topology with ten swarms, each progress update triggers relevance scoring against nine other swarms. That's nine junction tree inferences per signal. At microsecond scale, this is invisible. At millisecond scale with larger networks, it would matter. The current five-variable network is nowhere near that threshold.
+For a multi-swarm topology with ten swarms, each progress update triggers relevance scoring against nine other swarms. That's nine junction tree inferences per signal. At sub-microsecond scale per inference on a five-variable network, this is invisible. Larger networks with dozens of variables would push into microsecond territory, where the incremental propagation earns its keep — only the subtree affected by evidence changes re-propagates, not the full tree.
 
-The online learning cost is more interesting. After the neocortex fix, each `update()` call rebuilds the junction tree — a full `JunctionTreeBuilder.build()`. For a five-variable network, this is sub-millisecond. For a fifty-variable network, it would dominate. The correct fix (repairing the in-place re-initialisation) would eliminate this cost, but the rebuild is correct and fast enough for the current network size.
+Online learning is the heavier operation. Each `update()` call adjusts CPT counts, normalises the affected rows, and rebuilds the junction tree. For a five-variable network, this is sub-millisecond. For production use with larger networks, the rebuild cost is the first thing to optimise — the original in-place re-initialisation was faster but broken; a correct in-place path is future work.
 
 The real cost is cognitive. A developer looking at the weighted scorer can read the code and understand what it does. A developer looking at the BJT scorer needs to understand junction trees, CPTs, soft evidence, and belief propagation to reason about why the scores come out the way they do. The validation suite is the answer to that — it proves the properties the developer cares about without requiring them to understand the inference mechanism.
 
