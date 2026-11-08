@@ -1,7 +1,7 @@
 # Work Plan — issue-376-wire-member-provisioning-events
 
 ## State
-branch: issue-364-swarm-coordination
+branch: 
 status: active
 project-sha: 
 date: 
@@ -12,6 +12,23 @@ design-section-hashes:
 flyway-next-v: none
 
 ## Queue
-- [ ] casehubio/agency#376 — Issue #376 ← active
-- [ ] casehubio/agency#361 — distributed-per-agent-LLM-coordination
-- [ ] casehubio/agency#363 — multi-swarm-coordination
+- [x] casehubio/agency#376 — Issue #376
+- [x] casehubio/agency#361 — distributed-per-agent-LLM-coordination
+- [ ] casehubio/agency#363 — multi-swarm-coordination ← active
+  - [ ] Batch 1: Engine Foundation
+    - [ ] Task 1: SwarmDescriptor record
+    - [ ] Task 2: MultiSwarmRegistry SPI
+    - [ ] Task 3: SwarmCoordinationListener swarmId extension
+    - [ ] Task 4: CrossSwarmConvergenceEvaluator SPI
+    - [ ] Task 5: InMemoryMultiSwarmRegistry and AllConvergedEvaluator
+    - [ ] Task 6: Move SwarmCoordinationEvent to engine-api
+  - [ ] Batch 2: Agency Core L0-L2
+    - [ ] Task 7: CoordinationBus and MultiSwarmSignal
+    - [ ] Task 8: SwarmConclusion and DomainConsistencyChecker
+    - [ ] Task 9: MultiSwarmListenerBridge and CrossSwarmOutcomeDecorator
+    - [ ] Task 10: L1 BJT relevance scoring and escalation gate
+    - [ ] Task 11: MultiSwarmTopology and builder
+  - [ ] Batch 3: LLM and YAML
+    - [ ] Task 12: TopologySpec.MultiSwarm and compiler
+    - [ ] Task 13: Integration tests
+    - [ ] Task 14: Schema and docs update
