@@ -4,7 +4,7 @@
 branch: 
 issue-repo: casehubio/agency
 status: active
-covers: casehubio/agency#513
+covers: casehubio/agency#449
 project-sha: 
 date: 
 design-repo: 
@@ -25,7 +25,6 @@ flyway-next-v: none
 - [x] casehubio/agency#453 — Panama-FFM-shared-library-integration
 - [x] casehubio/agency#450 — Richer-avatar-body-animation-via-Mixamo-FBX
 - [x] casehubio/agency#452 — Kokoro-voice-distillation
-- [x] casehubio/agency#449 — Avatar-reusable-mosaic-component
 - [x] casehubio/agency#455 — CC0-motion-base-tagged-animation-library
 - [x] casehubio/agency#458 — Author-23-conversational-body-poses
 - [x] casehubio/agency#505 — Remove-dead-protocol-types
@@ -40,4 +39,5 @@ flyway-next-v: none
 - [x] casehubio/agency#514 — Streaming-TTS-mark-timing-fallback
 - [x] casehubio/agency#515 — WebSocket-thread-safety-verify
 - [x] casehubio/agency#516 — MorphTarget-named-regex
-- [ ] casehubio/agency#517 — Replace-80L-with-MS_PER_CHAR
+- [x] casehubio/agency#517 — Replace-80L-with-MS_PER_CHAR
+- [ ] casehubio/agency#449 — Avatar-reusable-mosaic-component
