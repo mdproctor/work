@@ -95,11 +95,24 @@ All 8 follow-up issues from Batch 3 completed and closed. 10 commits on main, 18
 
 **Blog:** "The protocol that couldn't feel" — protocol correctness vs experiential completeness.
 
-### Follow-up issues filed (4 items in queue)
+### Follow-up fixes — review-driven refinements (#513-#516)
+
+All 4 follow-up issues completed and closed. 4 commits on main, 190 tests passing.
+
+**Dead-zone dwell (#513):** `MoodMapper` immediately cleared adopted mood on dead-zone entry — no dwell enforcement. Added `deadZoneEnteredAt` tracking; mood only clears after 5s of continuous dead-zone residence. Exiting dead zone resets the timer.
+
+**Streaming mark timing (#514):** Streaming TTS path sent cues with `offsetMs: 0`. Added `estimateMarkTiming()` — character-proportional offset estimation using `(charOffset / textLength) × estimatedDurationMs`. Approximate but perceptually adequate.
+
+**Thread safety (#515):** Verified safe — Vert.x serializes WebSocket frame writes on the event loop. Four threads (turn executor, STT polling, proactive tick, attention policy) can call `sendTextAndAwait()` concurrently. Closed with finding, no code changes.
+
+**Named morph targets (#516):** Extended `body-animations.mjs` regex from `morphTargetInfluences[\d+]` to also match `morphTargetInfluences[browInnerUp]` (named targets from Blender exports). Named targets use the name directly instead of reverse dictionary lookup.
+
+**Code review finding filed:** #517 (XS/Low) — `80L` literal on TurnExecutor line 194 should use `MS_PER_CHAR` constant.
+
+**Blog:** "The mood that flickered" — hysteresis half-right, estimation > absence, thread safety by construction.
+
+### Remaining in queue
 
 | # | Title | Scale | Complexity |
 |---|-------|-------|------------|
-| #513 | MoodMapper dead-zone-to-null transition lacks dwell | XS | Low |
-| #514 | Streaming TTS mark timing — word-boundary fallback | S | Med |
-| #515 | Verify WebSocket thread safety for concurrent sends | XS | Low |
-| #516 | MorphTargetInfluences regex — support named targets | XS | Low |
+| #517 | Replace 80L literal with MS_PER_CHAR | XS | Low |
