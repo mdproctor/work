@@ -2,7 +2,8 @@
 
 ## Completed — #458 Author 23 conversational body poses (CLOSED)
 
-**Branch:** `issue-458-author-23-conversational-body-poses`
+**Branch:** `issue-458-author-23-conversational-body-poses` (landed on main, squashed 153 → 5 commits)
+**Landed SHA:** `fbf4a5ce`
 
 All 23 original poses addressed. 68 animations in `m2m-animations.glb`.
 
@@ -37,41 +38,43 @@ All 23 original poses addressed. 68 animations in `m2m-animations.glb`.
 
 ## Active — #457 Integrate M2M animations with TalkingHead
 
-**Status:** OPEN — design and planning complete, ready for implementation
-**Branch:** `issue-457-integrate-m2m-animation-library` (empty — needs rebase after #458 lands)
+**Status:** OPEN — design needs revision before implementation
+**Branch:** `issue-457-integrate-m2m-animation-library` (fresh from main, includes all #458 work)
 
-### Design completed (17 decisions, 3 adversarial review rounds)
+### What this session did
 
-Full spec: `specs/issue-457-integrate-m2m-animation-library/2026-11-18-m2m-animation-integration-design.md`
-Full decisions: `specs/issue-457-integrate-m2m-animation-library/decisions.md`
-Implementation plan: `plans/2026-11-18-m2m-animation-integration.md` (14 tasks, 7 batches)
+1. Landed #458 — queue surgery (uncheck, reactivate), squashed 153 → 5 commits, rebased onto main, resolved AgencyBeans.java conflict
+2. Synced all repos — fixed conflicts in connectors (.idea/compiler.xml), wsp-casehub-blocks (HANDOFF.md), wsp-casehub-connectors (HANDOFF.md), wsp-casehub-neocortex (HANDOFF.md, .work-progress, .queue)
+3. Published everything to GitHub — agency (10 commits to casehubio + fork), connectors (1), 3 workspace repos (54 + 3 + 63 commits)
+4. Recreated #457 branch from updated main
 
-### Architecture summary
+### Design revision needed — fork TalkingHead instead of overlay
 
-- **Server-side `UtteranceSegmenter`** — single parser for `[gesture:tag]`/`[mood:tag]`, strips before TTS, all 3 speech paths
-- **Turn-framed protocol** — replaces `Phonemes`/`Response` with `Segment`/`TurnComplete`/`Gesture`/`Mood`. Binary audio frames carry 8-byte identity headers.
-- **Mark timing** — SSML-style `TextMark`/`MarkTiming` via connectors voice-spi for word-level gesture sync
-- **Session capture/turn split** — capture side (STT, speaker ID) and turn side (LLM, TTS, outbound) share no mutable state via `TurnExecutor`
-- **Performance vocabulary** — `avatar-performance.json` as single source of truth for taxonomy, pools, gestures, moods. `PerformanceVocabulary` SPI in speech-api.
-- **Animation layering** — base layer (pool cycling) + gesture layer (one-shots). Base ducks under gestures.
-- **Face compositor** — single `scene.onBeforeRender` hook: TalkingHead base → visemes → gesture expression curves (additive, clamped)
-- **Floor states** — idle/listening/thinking/speaking with per-state pools
-- **Mood ownership** — cognition-owned (PAD→discrete with hysteresis) or LLM-owned (turn-scoped with decay)
-- **Keyword fallback dropped** — adherence logging instead, speaking pool provides continuous motion
+Late-session decision: the overlay approach (BodyAnimationSystem alongside TalkingHead, compositing via onBeforeRender hack) fights TalkingHead's design at too many seams. A fork of met4citizen/TalkingHead is cleaner:
 
-### Prerequisites before implementation
+**Why fork:**
+- The overlay requires a spike (Batch 0) just to check if body bone ownership can be separated — unknown seam
+- Face compositor is bolted on via `scene.onBeforeRender` post-processing hack
+- Custom audio pipeline bypasses TalkingHead's speak/speakAudio entirely
+- Protocol replaces TalkingHead's built-in Phonemes/Response handling
+- We're already routing around most of TalkingHead's speech pipeline
 
-1. **Land #458** via `work-end` — code not on main yet
-2. **File + land connectors issue** — `TextMark`/`MarkTiming` in `casehub-connectors-voice-spi` (blocks Batch 3)
-3. **File neocortex issue** — proactive prompt sections, non-verbal outcomes (non-blocking, follows #457)
-4. **TalkingHead spike** — verify `speakAudio` API (Batch 0, Task 1)
+**What the fork adds:**
+- Body animation as a first-class layer with configurable bone ownership (eliminates spike)
+- Face compositor built into the render loop properly
+- Mark timing / gesture callback support in the audio pipeline natively
+- Segment protocol support in speakAudio
 
-### Key scope changes from review
+**Contribution path:** fork → build #457 against it → submit body animation system + API changes as PR to met4citizen/TalkingHead. If accepted, fork dissolves back to CDN. If not, maintain a thin layered delta — the work exists either way.
 
-- Protocol is a breaking change (Phonemes/Response removed)
-- Keyword fallback dropped (D15) — was in original scope
-- Cognition mood ownership added (D16) — not in original scope
-- Cross-repo dependency on connectors (D17)
+**Impact on existing plan:** several decisions assumed overlay — D14 (speakAudio), D6 (expression curves), D11 (layered animation) would simplify or change. The spec and plan need a brainstorm pass before implementation.
+
+### Prerequisites
+
+1. ~~Land #458~~ ✅ Done
+2. **Brainstorm fork approach** — revise design spec and plan for TalkingHead fork
+3. **File + land connectors issue** — `TextMark`/`MarkTiming` in `casehub-connectors-voice-spi` (blocks Batch 3)
+4. **File neocortex issue** — proactive prompt sections, non-verbal outcomes (non-blocking, follows #457)
 
 ### Ideas logged
 
