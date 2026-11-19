@@ -22,3 +22,5 @@ flyway-next-v: none
   - [x] Batch 3: Mosaic Components
     - [x] Task 4: casehub-avatar-controls component
     - [x] Task 5: Session support + panel refactor
+- [ ] casehubio/agency#518 — Add-kebab-case-JsonProperty-aliases
+- [ ] casehubio/agency#519 — Migrate-speech-demo-to-AvatarDefinition-YAML
