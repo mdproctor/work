@@ -8,3 +8,15 @@
 **Sources:** CognitionCore.java:649-656 (InteractionAppraised emission), CognitionCore.java:764-811 (deriveQualitySignal), RelationshipProcessor.java:53 (always NEUTRAL), DispositionSignalRecorder.java:62 (onInteractionAppraised)
 **Exploration:** quick
 **Status:** captured
+
+## D2: Goal-outcome disposition signal source
+
+**Choice:** `GoalAffectPhase` emits a new `GoalOutcomeRecorded` CDI event when a goal reaches a terminal state (completed/abandoned/dormant). A `GoalOutcomePressureSource` implements `TraitPressureSource<GoalOutcomeRecorded>` and translates the outcome into trait activations. `DispositionSignalRecorder` observes the event.
+**Alternatives:**
+- Route goal observations through `ExperienceRecorderCore` so they fire `ExperienceRecorded` — reuses existing infrastructure but muddies the dedup boundary since `ExperienceRecorded` already cascades into `RelationshipProcessor`
+- Read goal outcomes directly from MindMap during the reflection phase (pull model) — simpler but breaks the event-driven pattern the rest of the pipeline uses
+**Rationale:** Clean boundary: consolidation detects the outcome, disposition pipeline consumes it. Follows the existing pressure source pattern (one event type, one source). No dedup complications — goal outcomes are a separate derivation chain from interactions.
+**Trade-offs:** Requires `GoalAffectPhase` to depend on CDI events (it currently uses internal `pendingSignals`). The event must carry enough context for the pressure source to decide which disposition term to activate.
+**Sources:** GoalAffectPhase.java:129-192 (applyOccAppraisal, terminal goal detection), DispositionSignalRecorder.java:58-62 (observer pattern), TraitPressureSource interface
+**Exploration:** quick
+**Status:** captured
