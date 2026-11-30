@@ -32,3 +32,15 @@
 **Sources:** `CopingMicroLoop.java:86-96` (execute API), `CopingMicroLoop.java:144-170` (resolveCapsAttractor)
 **Exploration:** quick
 **Status:** captured
+
+## D4: Journaling CapsSettled
+
+**Choice:** Journal from `settleSituation()` after storing the result
+**Alternatives:**
+- Journal from `CognitionCore` at end of DERIVED phase — separates journaling from event site, but adds another read and breaks the existing pattern where participants journal their own events
+**Rationale:** Consistent with how `RegulationDecided` is journaled after regulation completes. One journal entry per fresh appraisal. `CognitiveEntry.CapsSettled` and `CapsSettlingResult` types already exist (zero references currently).
+**Trade-offs:** None. Wires up unused types at their natural site.
+**Depends on:** D1 (settlement lives in regulation participant)
+**Sources:** `CognitiveEntry.java:72-74` (CapsSettled record), `CapsSettlingResult.java:5-6` (result record)
+**Exploration:** quick
+**Status:** captured
