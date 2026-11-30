@@ -9,3 +9,14 @@
 **Sources:** `EmotionRegulationTickParticipant.java:177-192` (settleSituation), `CognitionCore.java:1556-1572` (AppraisalAccessor wiring)
 **Exploration:** quick
 **Status:** captured
+
+## D2: AgentCapsState caching in the engine
+
+**Choice:** Per-agent in-memory cache in `SqliteCapsEngine`, invalidated on `saveState`/`updateAndSave`
+**Alternatives:**
+- Cache at `CognitionCore` level, pass state down — more invasive API changes, only benefits tick pipeline, other callers (consolidation, reconciliation) still hit SQLite every time
+**Rationale:** Cache belongs in the engine implementation — benefits all callers, invalidation is trivial (one write path: `saveState`/`updateAndSave`), eliminates reads from `updateAndSave`'s retry loop too. Memory overhead negligible (one `AgentCapsState` per active agent).
+**Trade-offs:** Cache invisible to consumers — if someone relies on loadState returning a fresh read for external reasons (another process writing to the same SQLite DB), they'd get stale data. Not a real concern: single-process architecture.
+**Sources:** `SqliteCapsEngine.loadState()` (no cache), `CapsEngine.updateAndSave()` (generation compare-and-set)
+**Exploration:** quick
+**Status:** captured
