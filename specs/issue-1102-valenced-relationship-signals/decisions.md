@@ -9,39 +9,51 @@
 **Exploration:** quick
 **Status:** captured
 
-## D2: Goal-outcome disposition signal source
+## D2: Goal-outcome disposition signal delivery (revised after decision review R1-05/R1-07)
 
-**Choice:** `GoalAffectPhase` emits a new `GoalOutcomeRecorded` CDI event when a goal reaches a terminal state (completed/abandoned/dormant). A `GoalOutcomePressureSource` implements `TraitPressureSource<GoalOutcomeRecorded>` and translates the outcome into trait activations. `DispositionSignalRecorder` observes the event.
+**Choice:** `GoalAffectPhase` returns a `GoalOutcomeDetected` variant of `ConsolidationArtifact` via its `artifacts()` method when a goal reaches a terminal state (completed/abandoned). The artifact flows through the existing consolidation pipeline: `ConsolidationScheduler` collects it → `ConsolidationCompleted` CDI event carries it → `ConsolidationMediator` stores it → `CognitionCore.drainForAgent()` picks it up and calls `DispositionSignalRecorder.onGoalOutcome()` via direct method call. Same delivery pattern as `InteractionAppraised`.
 **Alternatives:**
-- Route goal observations through `ExperienceRecorderCore` so they fire `ExperienceRecorded` — reuses existing infrastructure but muddies the dedup boundary since `ExperienceRecorded` already cascades into `RelationshipProcessor`
-- Read goal outcomes directly from MindMap during the reflection phase (pull model) — simpler but breaks the event-driven pattern the rest of the pipeline uses
-**Rationale:** Clean boundary: consolidation detects the outcome, disposition pipeline consumes it. Follows the existing pressure source pattern (one event type, one source). No dedup complications — goal outcomes are a separate derivation chain from interactions.
-**Trade-offs:** Requires `GoalAffectPhase` to depend on CDI events (it currently uses internal `pendingSignals`). The event must carry enough context for the pressure source to decide which disposition term to activate.
-**Sources:** GoalAffectPhase.java:129-192 (applyOccAppraisal, terminal goal detection), DispositionSignalRecorder.java:58-62 (observer pattern), TraitPressureSource interface
-**Exploration:** quick
-**Status:** captured
+- GoalAffectPhase fires a CDI event directly (original D2) — violates the consolidation pipeline's single-output-channel invariant. CDI event fires mid-consolidation before subsequent phases complete, creating a timing dependency and a side-channel. Creates a third inconsistent input mechanism for `DispositionSignalRecorder` (direct call, CDI @Observes, CDI event)
+- Route through `ExperienceRecorderCore` — muddies dedup boundary
+- Pull model from MindMap — breaks event-driven pattern
+**Rationale:** Uses the existing consolidation data flow. CognitionCore remains the single orchestration point for disposition signals (consistent with InteractionAppraised). Goal outcomes are visible in `ConsolidationCompleted` for other consumers (attention, observability, journaling). Maintains ordering guarantees — disposition processing happens after all consolidation phases complete.
+**Trade-offs:** One tick of latency between goal outcome detection and disposition activation (consolidation fires, next CognitionCore tick drains it). Acceptable given consolidation runs every 5 minutes and disposition evolution is a slow process.
+**Sources:** ConsolidationScheduler.java:353-385 (artifact collection + ConsolidationCompleted), CognitionCore drainForAgent (RecurringThoughtDetected pattern match), GoalAffectPhase.java:154 (terminal state detection + outcome-emotion guard), decision review R1-05/R1-07
+**Exploration:** quick → revised after decision review
+**Status:** revised
 
-## D3: Goal-outcome to disposition term mapping
+## D3: Goal-outcome to disposition term mapping (revised after decision review R1-11)
 
-**Choice:** Same dominant/auxiliary mapping as interactions. Completed goal → dominant term (success reinforces primary orientation). Abandoned/failed goal → auxiliary term (the backup orientation was engaged under strain). Dormant goals do not activate.
+**Choice:** Use OCC emotion data already computed by `GoalAffectPhase` to determine which disposition term to activate. The `GoalOutcomeDetected` artifact carries the OCC emotion type and intensity. Mapping:
+
+| OCC Emotion | Disposition term | Psychological logic |
+|-------------|-----------------|---------------------|
+| Satisfaction | Dominant | Goal success affirms primary orientation |
+| Relief | Auxiliary | Success despite difficulty — backup function was engaged |
+| Disappointment | Auxiliary | Unmet expectations — the approach didn't work |
+| Distress | Auxiliary | Painful failure — strong secondary activation |
+
+Dormant goals do not activate — they can be reactivated, so the outcome isn't terminal for disposition purposes.
+
 **Alternatives:**
-- Drive-axis mapping — map the goal's originating drive axis to specific disposition terms via the derivation engine. More precise but complex, and goal nodes may not reliably carry drive-axis metadata
-- Outcome-valence weighted — multiple activations for stronger outcomes. But JPAF is count-based, not weight-based, so magnitude would need repeated `recordActivation` calls
-**Rationale:** Consistent with `InteractionPressureSource`. Uses the same psychological logic: success reinforces the primary type, failure engages the secondary. Simple and testable.
-**Trade-offs:** All goal outcomes carry equal weight regardless of goal importance. A trivial completed goal and a major life achievement both produce one activation.
-**Depends on:** D2 (GoalOutcomeRecorded event)
-**Sources:** RelationshipPressureSource.java:37-42 (dominant/auxiliary mapping pattern), InteractionPressureSource.java (same pattern), issue #1060 comment 2 (polarity encoded by which term, not by valence flag)
-**Exploration:** quick
-**Status:** captured
+- Binary positive/negative mapping (original D3) — collapses the OCC emotion data that is already computed and available. A completed goal that required deep auxiliary engagement (relief) would incorrectly reinforce the dominant
+- Drive-axis mapping — complex, goal nodes may not carry drive-axis metadata reliably
+**Rationale:** The OCC emotion data exists (GoalAffectPhase:142-168 computes it, stores it on the MindMap node as `outcome-emotion` and `outcome-emotion-intensity`). It provides richer dispositional information than a binary split. No additional computation needed — just passing the emotion type through the artifact into the pressure source. The mapping follows Jungian type dynamics: satisfaction reinforces the conscious primary function, relief and distress indicate the unconscious auxiliary was involved.
+**Trade-offs:** More complex pressure source logic (4-way mapping vs 2-way). If GoalAffectPhase fails to compute an OCC emotion (appraisal unavailable), falls back to binary completed→dominant / abandoned→auxiliary.
+**Depends on:** D2 (GoalOutcomeDetected artifact)
+**Sources:** GoalAffectPhase.java:142-168 (OCC appraisal), GoalAffectPhase.java:154 (outcome-emotion storage), decision review R1-11 (OCC data already computed but ignored)
+**Exploration:** quick → revised after decision review
+**Status:** revised
 
-## D4: Remove RelationshipPressureSource
+## D4: Remove RelationshipPressureSource and dangling observer (amended after decision review R1-16)
 
-**Choice:** Delete `RelationshipPressureSource`. It is dead code — never receives non-NEUTRAL events in production, and D1 explicitly designates `InteractionAppraised` as the sole interaction signal source.
+**Choice:** Delete `RelationshipPressureSource` AND remove the `@Observes RelationshipRecorded` handler from `DispositionSignalRecorder`. Both are dead code — the pressure source never receives non-NEUTRAL events, and the observer always exits early at the null-source check after the pressure source is removed.
 **Alternatives:**
-- Keep dormant with documentation — preserves code for a hypothetical future where `RelationshipRecorded` carries valence, but that contradicts D1
-**Rationale:** Dead code creates confusion about which path is active. The dedup rule (one source per derivation chain) means it shouldn't coexist with `InteractionPressureSource`. Removing it makes the architecture honest about which event carries disposition signals.
-**Trade-offs:** None — the code is unreachable in production. `DispositionSignalRecorder` still observes `RelationshipRecorded` but no `TraitPressureSource<RelationshipEvent>` will be found, so `record()` returns early at the null-source check.
+- Keep dormant with documentation — contradicts D1
+- Remove pressure source but keep observer — the observer fires on every RelationshipRecorded, enters record(), does sources.get(RelationshipEvent.class), gets null, returns. Wasted work proportional to relationship event frequency.
+**Rationale:** Complete cleanup. D4's stated goal is to make the architecture honest about which path is active — keeping a CDI observer that always exits early contradicts that goal.
+**Trade-offs:** None — both are unreachable in production.
 **Depends on:** D1 (InteractionAppraised is sole source)
-**Sources:** RelationshipPressureSource.java (entire file), DispositionSignalRecorder.java:69 (source lookup by event class)
-**Exploration:** quick
-**Status:** captured
+**Sources:** RelationshipPressureSource.java (entire file), DispositionSignalRecorder.java:58-61 (onRelationshipRecorded observer), decision review R1-16
+**Exploration:** quick → amended after decision review
+**Status:** revised
