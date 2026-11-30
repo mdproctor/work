@@ -20,3 +20,16 @@
 **Sources:** GoalAffectPhase.java:129-192 (applyOccAppraisal, terminal goal detection), DispositionSignalRecorder.java:58-62 (observer pattern), TraitPressureSource interface
 **Exploration:** quick
 **Status:** captured
+
+## D3: Goal-outcome to disposition term mapping
+
+**Choice:** Same dominant/auxiliary mapping as interactions. Completed goal → dominant term (success reinforces primary orientation). Abandoned/failed goal → auxiliary term (the backup orientation was engaged under strain). Dormant goals do not activate.
+**Alternatives:**
+- Drive-axis mapping — map the goal's originating drive axis to specific disposition terms via the derivation engine. More precise but complex, and goal nodes may not reliably carry drive-axis metadata
+- Outcome-valence weighted — multiple activations for stronger outcomes. But JPAF is count-based, not weight-based, so magnitude would need repeated `recordActivation` calls
+**Rationale:** Consistent with `InteractionPressureSource`. Uses the same psychological logic: success reinforces the primary type, failure engages the secondary. Simple and testable.
+**Trade-offs:** All goal outcomes carry equal weight regardless of goal importance. A trivial completed goal and a major life achievement both produce one activation.
+**Depends on:** D2 (GoalOutcomeRecorded event)
+**Sources:** RelationshipPressureSource.java:37-42 (dominant/auxiliary mapping pattern), InteractionPressureSource.java (same pattern), issue #1060 comment 2 (polarity encoded by which term, not by valence flag)
+**Exploration:** quick
+**Status:** captured
