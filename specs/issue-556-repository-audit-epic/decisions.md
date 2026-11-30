@@ -10,3 +10,14 @@
 **Sources:** AbstractExecutionDriver.java:142-143, TerminationContext.java, issue #561 finding A5
 **Exploration:** quick
 **Status:** captured
+
+## D2: FailurePolicy retry locus
+
+**Choice:** Implement retry/backoff/exhaustion logic in the driver loop (`executeIteration` / `dispatchAgents`)
+**Alternatives:**
+- Agent invocation wrapper — wrap `invokeAgent()` with retry. Cleaner separation but hides retries from listeners and aggregation; the driver sees only the final attempt's result.
+**Rationale:** Retry in the main loop keeps the retry cycle visible to listeners (each attempt triggers `onAgentDispatched`/`onAgentResult`), and matches how routing failure is already handled at the same level. The driver already manages iteration state; retry is a sub-iteration within that.
+**Trade-offs:** Makes `dispatchAgents` more complex. Acceptable because backoff/retry is inherently a loop concern.
+**Sources:** FailurePolicy.java, AbstractExecutionDriver.java:180-246, issue #561 finding A6
+**Exploration:** quick
+**Status:** captured
