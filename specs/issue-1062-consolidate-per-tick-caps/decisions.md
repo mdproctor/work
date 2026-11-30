@@ -35,12 +35,12 @@
 
 ## D4: Journaling CapsSettled
 
-**Choice:** Journal from `settleSituation()` after storing the result
+**Choice:** Journal from `CognitionCore` alongside `AppraisalRecorded` and `RegulationDecided`, reading `regulationParticipant.settledSituation()`
 **Alternatives:**
-- Journal from `CognitionCore` at end of DERIVED phase — separates journaling from event site, but adds another read and breaks the existing pattern where participants journal their own events
-**Rationale:** Consistent with how `RegulationDecided` is journaled after regulation completes. One journal entry per fresh appraisal. `CognitiveEntry.CapsSettled` and `CapsSettlingResult` types already exist (zero references currently).
-**Trade-offs:** None. Wires up unused types at their natural site.
+- Journal from `settleSituation()` inside the participant — breaks existing pattern: `RegulationDecided` and `AppraisalRecorded` are both journaled from `CognitionCore`, not from their participants
+**Rationale:** Consistent with the existing journaling pattern in `CognitionCore` lines 510-520. One journal entry per fresh appraisal. `CognitiveEntry.CapsSettled` and `CapsSettlingResult` types already exist (zero references currently).
+**Trade-offs:** None. Wires up unused types at their natural site, following established convention.
 **Depends on:** D1 (settlement lives in regulation participant)
-**Sources:** `CognitiveEntry.java:72-74` (CapsSettled record), `CapsSettlingResult.java:5-6` (result record)
+**Sources:** `CognitionCore.java:510-520` (journaling pattern), `CognitiveEntry.java:72-74` (CapsSettled record), `CapsSettlingResult.java:5-6` (result record)
 **Exploration:** quick
 **Status:** captured
