@@ -20,3 +20,15 @@
 **Sources:** `SqliteCapsEngine.loadState()` (no cache), `CapsEngine.updateAndSave()` (generation compare-and-set)
 **Exploration:** quick
 **Status:** captured
+
+## D3: How does CopingMicroLoop consume the settlement?
+
+**Choice:** Pass `List<CapsAttractor>` to `CopingMicroLoop.execute()`, replacing `Map<String, Double> capsInputActivations`
+**Alternatives:**
+- Pass `@Nullable CopingStrategy` already resolved — simpler coping API but moves coping-domain logic (threshold, dominance, enum mapping) into regulation participant where it doesn't belong
+**Rationale:** Coping should own its attractor-to-strategy mapping. `resolveCapsAttractor` becomes a pure filter over passed-in attractors — no `loadState`, no `settle`, no knowledge of CAPS inputs or engine. `tickCopingPath` reads `settledSituation.attractors()` and passes them through.
+**Trade-offs:** None significant. Coping-specific logic stays in `CopingMicroLoop`.
+**Depends on:** D1 (settlement lives in regulation participant)
+**Sources:** `CopingMicroLoop.java:86-96` (execute API), `CopingMicroLoop.java:144-170` (resolveCapsAttractor)
+**Exploration:** quick
+**Status:** captured
