@@ -33,3 +33,15 @@
 **Sources:** RelationshipPressureSource.java:37-42 (dominant/auxiliary mapping pattern), InteractionPressureSource.java (same pattern), issue #1060 comment 2 (polarity encoded by which term, not by valence flag)
 **Exploration:** quick
 **Status:** captured
+
+## D4: Remove RelationshipPressureSource
+
+**Choice:** Delete `RelationshipPressureSource`. It is dead code — never receives non-NEUTRAL events in production, and D1 explicitly designates `InteractionAppraised` as the sole interaction signal source.
+**Alternatives:**
+- Keep dormant with documentation — preserves code for a hypothetical future where `RelationshipRecorded` carries valence, but that contradicts D1
+**Rationale:** Dead code creates confusion about which path is active. The dedup rule (one source per derivation chain) means it shouldn't coexist with `InteractionPressureSource`. Removing it makes the architecture honest about which event carries disposition signals.
+**Trade-offs:** None — the code is unreachable in production. `DispositionSignalRecorder` still observes `RelationshipRecorded` but no `TraitPressureSource<RelationshipEvent>` will be found, so `record()` returns early at the null-source check.
+**Depends on:** D1 (InteractionAppraised is sole source)
+**Sources:** RelationshipPressureSource.java (entire file), DispositionSignalRecorder.java:69 (source lookup by event class)
+**Exploration:** quick
+**Status:** captured
