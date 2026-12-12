@@ -22,3 +22,16 @@
 **Sources:** MindMapExtractor.java:190 (parse method); AnnotatedPassage (from #1363 work); SelfStandardDerivationPhase.java (SessionPipeline pattern)
 **Exploration:** quick
 **Status:** captured
+
+## D3: Batching strategy
+
+**Choice:** Group by subgraph type — one prompt per type-group with schema from TypeRegistry.schemaFor()
+**Alternatives:**
+- One call per node — simplest but O(n) LLM calls, expensive and slow
+- Single mega-prompt — minimal calls but mixed schema expectations degrade output quality
+**Rationale:** Type-grouping matches how the LLM reasons (same schema expectations within a group), reduces call count, and is what the issue prescribes. ParallelLlmExecutor handles concurrency within groups.
+**Trade-offs:** Nodes within a group share one system prompt, so very different nodes of the same type get the same schema guidance. Acceptable because schema is per-type by definition.
+**Depends on:** D2 (MindMapExtractor reuse — each group feeds parse() with the type's schema context)
+**Sources:** Issue #1361 notes ("group by type for schema-guided prompts"); TypeRegistry.java:94 (schemaFor method); ParallelLlmExecutor usage in ContradictionResolutionPhase.java:250
+**Exploration:** quick
+**Status:** captured
