@@ -20,3 +20,26 @@
 **Sources:** Issue #1376 comment 1 (composite stage model), comment 2 (discovery→resolution pattern)
 **Exploration:** quick
 **Status:** captured
+
+## D3: Module placement — cognition-api
+
+**Choice:** `PipelineProgress` and `ProgressScope` interfaces go in `cognition-api`.
+**Alternatives:**
+- `mindmap-api` — lower in the dep tree but PipelineProgress isn't a mindmap concept, forced fit
+- `generation-pipeline` — would create circular dependency since `ConsolidationPhase` in `mindmap-intelligence` needs to reference the setter type
+**Rationale:** Consistent with where the other injectable service interfaces live (`SessionPipeline`, `CognitiveJournal`). The generation pipeline already depends on `cognition-api`. `ConsolidationPhase` in `mindmap-intelligence` already depends on `cognition-api` for `SessionPipeline`.
+**Trade-offs:** None significant — this is the natural home.
+**Sources:** cognition-api module structure, ConsolidationPhase.java imports
+**Exploration:** quick
+**Status:** captured
+
+## D4: Phase injection — ProgressScope, not PipelineProgress
+
+**Choice:** Phases receive a pre-created `ProgressScope` via `default void setProgressScope(ProgressScope scope) {}`. The orchestrator creates the per-phase scope as a sub-stage of the gestation scope and injects it before `run()`. Phases optionally create sub-stages (discovery/resolution) within their scope.
+**Alternatives:**
+- Inject root `PipelineProgress` — phase calls `progress.beginStage(name)`, but the resulting stage is a child of the root, not of the gestation scope. Correct nesting would require implicit scope stacking (fragile, thread-unsafe).
+**Rationale:** First-principles analysis. The orchestrator knows the phase's name and position in the pipeline; the phase knows its internal work. The entity that holds the information should report it. `ProgressScope` gives the phase its position in the tree without exposing the pipeline structure above it. Phases that don't report internal progress ignore the scope entirely — the orchestrator still wraps `run()` in a scope for automatic start/complete tracking. Existing injectable services (`SessionPipeline`, `CognitiveJournal`, `Clock`) are stateless — progress is inherently tree-structured, so injecting the positional scope rather than the root service is the correct adaptation.
+**Trade-offs:** Orchestrator takes on scope lifecycle management. Already does this for timing/journal — natural fit.
+**Sources:** ConsolidationScheduler.runPhases() (existing per-phase injection + timing), ConsolidationPhase.java (setter pattern), first-principles analysis
+**Exploration:** deep-analysis
+**Status:** captured
