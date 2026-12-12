@@ -43,3 +43,14 @@
 **Sources:** ConsolidationScheduler.runPhases() (existing per-phase injection + timing), ConsolidationPhase.java (setter pattern), first-principles analysis
 **Exploration:** deep-analysis
 **Status:** captured
+
+## D5: Default implementations — NoOp and Logging
+
+**Choice:** Two built-in implementations. `PipelineProgress.NOOP` — static singleton returning `NoOpProgressScope` that ignores all calls; this is the default when no progress is wired. `LoggingPipelineProgress` — returns scopes that emit structured log messages (`[generation 3/10] Charles Darwin sailed on HMS Beagle...`), lives in `generation-pipeline` module for tests and debugging. The hosting app provides its own `ProgressService`-backed impl — outside neocortex scope.
+**Alternatives:**
+- No defaults, require explicit wiring — adds boilerplate to every test and standalone usage
+**Rationale:** NoOp is essential for the setter pattern to work (phases must function without progress). Logging impl is cheap and immediately useful for the generation pipeline's existing LOG.info pattern. Keeps the same zero-cost-when-unwired principle as `SessionPipeline`.
+**Trade-offs:** None — both are trivial.
+**Sources:** Existing no-op patterns in ConsolidationPhase default methods
+**Exploration:** quick
+**Status:** captured
