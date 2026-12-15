@@ -169,3 +169,24 @@
 **Exploration:** deep-analysis
 
 **Status:** captured
+
+## D9: Generation strategy — paired BioML + prose from inventory, cross-validated
+
+**Choice:** Generate BioML and prose supplements independently from the same inventory/sources. Cross-validate the pair — BioML claims without prose grounding are hallucination flags, prose events without BioML entries are coverage gaps. The pairing provides a richer validation surface than either representation alone.
+
+**Depends on:** D7 (event structure), D8 (multi-resolution hierarchy)
+
+**Alternatives:**
+- BioML first, prose from BioML — risks hallucinating prose details to flesh out structured claims
+- Prose first, BioML extracted — closer to old pipeline, re-introduces interpretation step
+- BioML only, no prose — loses the expansion material and the validation pair
+
+**Rationale:** The hallucination problem from #1388 experiments (96.5% coverage but no accuracy protection) is addressed by cross-validation rather than generation order. Independent generation from the same sources means disagreements between BioML and prose are quality signals. Consistent hallucination (both wrong the same way) is handled by the confidence/provenance system (STATED vs SPECULATED) and the import loop's quality inspection phases.
+
+**Trade-offs:** Two independent generations per period/event — higher LLM cost. Cross-validation needs a validator (could be LLM-based or rule-based). The pair doesn't eliminate hallucination — it increases detection surface.
+
+**Sources:** #1388 experiments (hallucination risk in guided prose), QualityInspectionPhase, QualityRemediationPhase, biographies/darwin/beagle-sa-guided.md (baseline prose)
+
+**Exploration:** deep-analysis
+
+**Status:** captured
