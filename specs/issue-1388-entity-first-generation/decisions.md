@@ -82,10 +82,22 @@
 
 **Status:** captured
 
-## D5: BioML psychological vocabulary — pipeline-native vs human-readable
+## D5: BioML psychological vocabulary — layered (human-readable + computed overlay)
 
-**Choice:** Deferred — to be decided during format design. The core tension: using the pipeline's own vocabulary (SEC dimensions, OCC emotions, CAPS input nodes) makes compilation deterministic but verbose. Using human-readable annotations (felt, pattern, mechanism) is compact but requires LLM interpretation — reintroducing the lossy step BioML exists to eliminate.
+**Choice:** Layered approach. LLM generates human-readable psychological annotations (felt, pattern, mechanism). The compiler adds a pipeline-native `computed` overlay (SEC dimensions, OCC emotions, CAPS input nodes). Both coexist in the same psych block. The human-readable layer is documentation and fallback; the computed overlay is what the pipeline reads.
 
-**Depends on:** D4 (restoration fidelity requirement)
+**Depends on:** D4 (restoration fidelity requirement), D3 (evidence weight continuum)
 
-**Status:** open
+**Alternatives:**
+- Pipeline-native only — deterministic but LLMs can't generate it accurately without knowing the CAPS topology; hard to review ("is conduciveness: 0.7 right for this relationship?")
+- Human-readable only — natural for LLMs, easy to review, but compiling it needs interpretation (an LLM or mapping layer), reintroducing the lossy step BioML exists to eliminate
+
+**Rationale:** Plays to each system's strengths. LLMs are good at psychological description ("respected, safe, secure-attachment"). The compiler/pipeline is good at mapping to formal vocabulary. The layered approach maps directly to the D3 continuum: declared (human-readable only, no computed block) → partially computed (overlay added by compiler) → fully computed (overlay from lived experience). The human-readable layer stays as documentation forever — you can review what the annotation means even when the pipeline reads the computed values.
+
+**Trade-offs:** Two representations of the same psychological content. Potential drift between human-readable and computed layers after many enrichment cycles. The human-readable layer may become stale if only the computed overlay is updated — but it remains useful as the original intent/documentation.
+
+**Sources:** #1391 issue (proposed human-readable psych annotations), LlmAppraisalStrategy (SEC dimensions), EmotionMapper (OCC emotions), CapsSettler (CAPS input nodes), DispositionWeightMapper (disposition → weights)
+
+**Exploration:** quick
+
+**Status:** captured
