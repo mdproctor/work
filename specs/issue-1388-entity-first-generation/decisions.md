@@ -58,8 +58,34 @@
 
 **Status:** captured
 
-## D4: Inventory relationship to BioML — separate upstream input
+## D4: Connectome snapshot is optional — BioML sufficient for behavioral restoration
 
-**Choice:** Deferred — to be decided when designing the format.
+**Choice:** BioML with calibrated annotations is sufficient to restore a behaviorally equivalent agent without a connectome snapshot. The connectome is ephemeral — compiled from BioML when needed. Three restoration tiers exist:
+
+1. **BioML alone** — good enough for most practical use (fork, transfer, restart). Gestation converges the compiled connectome from BioML's annotations.
+2. **BioML + calibrated annotations** — experimentally tuned to minimize behavioral divergence from the lived connectome. The sweet spot for production use.
+3. **Full connectome snapshot (AgentSnapshot)** — exact numerical replay for scientific reproducibility. Optional, not required for normal operation.
+
+**Depends on:** D2 (enrichment feedback), D3 (evidence weight continuum)
+
+**Alternatives:**
+- Connectome snapshot required for restoration — simpler conceptually but makes BioML secondary; loses the "one portable format" benefit
+- BioML replaces connectome snapshot entirely — too aggressive; exact replay has legitimate scientific uses
+
+**Rationale:** CAPS weights are reproducible from BioML annotations if the annotations use the pipeline's own vocabulary (SEC dimensions, OCC emotions, CAPS input nodes). The key insight: biographical seeding already initializes CAPS from declarative descriptions — lived experience captured through stream updates produces the same kind of annotations, just more precise. The sequence of interactions doesn't matter; the outcome + evidence weight is enough.
+
+**Trade-offs:** "Good enough" is not "exact." The recompiled connectome will diverge numerically from the lived one. The research question is how much annotation precision buys how much behavioral fidelity — a calibration loop that teaches us what BioML needs to capture.
+
+**Sources:** DispositionWeightMapper (CAPS initialization from disposition), biographical seeding (already declarative → CAPS), EmotionReinforcementMapper (teaching from emotions), SituationClassifier (situation → CAPS input)
+
+**Exploration:** deep-analysis
+
+**Status:** captured
+
+## D5: BioML psychological vocabulary — pipeline-native vs human-readable
+
+**Choice:** Deferred — to be decided during format design. The core tension: using the pipeline's own vocabulary (SEC dimensions, OCC emotions, CAPS input nodes) makes compilation deterministic but verbose. Using human-readable annotations (felt, pattern, mechanism) is compact but requires LLM interpretation — reintroducing the lossy step BioML exists to eliminate.
+
+**Depends on:** D4 (restoration fidelity requirement)
 
 **Status:** open
