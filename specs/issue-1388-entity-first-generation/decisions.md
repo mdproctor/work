@@ -190,3 +190,64 @@
 **Exploration:** deep-analysis
 
 **Status:** captured
+
+## D10: Exhaustive generation — capture everything, rank downstream
+
+**Choice:** BioML generation is exhaustive. The LLM captures every event, goal, belief, fear, reflection, and relationship it can derive — no artificial limits, no curation at generation time. Downstream processing (restructuring pass, gestation cycles) handles relevance ranking and impact categorization.
+
+**Depends on:** D9 (generation strategy)
+
+**Alternatives:**
+- Quality targets (aim for N events, M goals) — artificially constrains the LLM, losing content it already knows
+- Short generation then extraction passes — false economy; multiple LLM passes to recover what wasn't said costs more tokens and loses information
+
+**Rationale:** Short generation is a false economy. The prose biography was 961 words for the Beagle period, covering 8/18 key topics. BioML at 7,659 words covered 18/18. Restricting generation then running multiple extraction passes to compensate is more expensive and lossier than spending tokens upfront on exhaustive structured generation. If content runs long, let it finish — a post-generation restructuring pass handles splitting and relevance, seeing the complete output.
+
+**Trade-offs:** Larger BioML documents. Needs a restructuring pass. But the restructuring pass sees the complete output and makes better decisions than mid-generation self-editing.
+
+**Sources:** BioML spike session — comparison of 961-word biography vs 7,659-word BioML for Beagle SA period
+
+**Exploration:** spike-validated
+
+**Status:** captured
+
+## D11: Layered anchored consolidation — content is permanent, understanding is layered
+
+**Choice:** BioML uses layered content with anchored consolidation. Each gestation cycle adds a layer. Consolidation (merge, summarize, supersede) doesn't delete original content — it pushes content down, reducing visibility at higher levels. Consolidated summaries anchor back to the granular content they replaced.
+
+**Depends on:** D1 (lifecycle), D2 (enrichment feedback)
+
+**Alternatives:**
+- Pure append-only layers — breaks when consolidation merges content across layers
+- Mutable layers — loses provenance, can't trace a belief back to its origin
+- Flat consolidation (delete and replace) — loses granular content permanently
+
+**Rationale:** Consolidation is zoom levels, not deletion. Retrieval hits the top layer by default (consolidated view). Depth queries follow anchors down to original content from the seed. Aligns with existing supersession in MindMapStore and CaseMemoryStore. Layers give supersession natural structure: layer N supersedes content from layers 0..N-1.
+
+**Trade-offs:** Storage grows with each layer. Anchor maintenance adds complexity. But deletion loses information permanently, and BioML exists to be the complete record.
+
+**Sources:** MindMapStore.supersede(), CaseMemoryStore.supersede(), consolidation pipeline, pipeline cycle (#1370)
+
+**Exploration:** design-discussion
+
+**Status:** captured
+
+## D12: Pipeline shape — seed then gestation/generation cycles
+
+**Choice:** Two distinct phases. The **seed** is pure generation from raw material (inventory, chat log, literature) — a one-shot producing the initial BioML. **Cycles** are iterative gestation/generation loops: compile BioML → connectome, generate from the graph (patterns, moods, contradictions), compute runtime values (CAPS, PAD, trust), stream content back to BioML as the next layer, repeat until convergence.
+
+**Depends on:** D10 (exhaustive generation), D11 (layered consolidation)
+
+**Alternatives:**
+- Single generation pass with no iteration — misses patterns that only emerge from the compiled graph
+- Generation and gestation as separate concerns — artificial; gestation IS generation at a higher abstraction level
+
+**Rationale:** Each cycle generates from richer input than the last. The seed works from raw knowledge. Cycle 1 sees the graph and finds contradictions, trajectories, gaps. Cycle 2 sees the patterns cycle 1 found. Gestation produces both content (new BioML layers) and computation (connectome runtime values) — the lifecycle split determines where each goes.
+
+**Trade-offs:** Multiple cycles = higher cost. Convergence detection needed. The boundary between content (→ BioML) and computation (→ engram) is a judgment call per gestation phase.
+
+**Sources:** Pipeline cycle (#1370), gestation pipeline phases, BioML spike session
+
+**Exploration:** design-discussion
+
+**Status:** captured
