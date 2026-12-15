@@ -101,3 +101,71 @@
 **Exploration:** quick
 
 **Status:** captured
+
+## D6: Format syntax — custom indentation-based DSL
+
+**Choice:** Custom indentation-based DSL with `@` block markers. No curly braces — indentation provides scoping, `@` markers delineate block types. Compact, purpose-built for LLM generation and consumption.
+
+**Alternatives:**
+- JSON — parsing free but verbose (quoted keys, commas), token-heavy, hard to review
+- YAML — parsing free, less verbose, but generic (doesn't enforce BioML structure) and whitespace-sensitive in ways LLMs sometimes get wrong
+- Custom brace-based DSL — braces are redundant when `@` markers already delineate blocks
+
+**Rationale:** BioML is designed for LLM consumption and generation. The `@` markers provide strong enough structural signals that indentation errors are recoverable. Nesting is shallow (entity → period → psych → computed = 4 levels max). The format can be parsed with a straightforward block-scoped parser — simpler than the existing chain manifest parser in corpus.
+
+**Trade-offs:** Requires a custom parser. But the parser is bounded in complexity — block-scoped with simple key-value internals. LLMs handle the format reliably at this nesting depth.
+
+**Sources:** #1391 issue (proposed `@entity` syntax), existing custom parsers in codebase (MindMapExtractor, ChainManifest JSON parser)
+
+**Exploration:** quick
+
+**Status:** captured
+
+## D7: Document structure — events as top-level blocks with participants
+
+**Choice:** Two primary top-level block types: `@entity` (who they are — schema, personality, standing psych patterns) and `@event` (what happened — participants, their perspectives, outcomes). Events are the natural multi-entity organizing structure. `@period` provides hierarchical temporal nesting. Events contain `@participant` blocks with per-entity psych annotations.
+
+**Depends on:** D6 (syntax)
+
+**Alternatives:**
+- Entity-centric only (events nested inside entities) — forces duplication when an event involves multiple people, potential inconsistency
+- Event-centric only (no separate entity blocks) — loses the standing patterns and personality that persist across events
+
+**Rationale:** Events are naturally multi-entity — the slavery argument involves both Darwin and FitzRoy. Nesting events under one entity forces duplicating the event under every participant. Top-level events described once with per-participant perspectives is cleaner. Entity blocks still needed for standing patterns, personality, and relationships that aren't event-specific. `@period` nesting provides temporal hierarchy (voyage → SA period → Bahia stop → slavery argument).
+
+**Trade-offs:** Two organizing structures to maintain. The relationship between entity-level patterns and event-level responses needs an explicit linking mechanism (`grounds:` on events, `relates:` for cross-cutting references).
+
+**Sources:** Prose biography structure (chronological with multi-person events), GenerationPipeline.java (experience memories per passage)
+
+**Exploration:** quick
+
+**Status:** captured
+
+## D8: Multi-resolution memory hierarchy with linked prose supplements
+
+**Choice:** BioML supports multiple resolution levels corresponding to the Psyche consolidation hierarchy. Core BioML is structured (entity schemas, event descriptions, psych annotations). Optional supplemental expansions are linked prose — factual accounts of what happened, loaded on demand when the cognitive system needs depth for deeper appraisal.
+
+**Depends on:** D7 (event structure)
+
+**Alternatives:**
+- Single resolution (all detail inline) — bloats the core document, most detail is never needed for routine appraisal
+- Structured detail blocks — over-engineers the expansion; detail is consumed as text by LLM appraisal, not compiled, so structure adds no value
+- Detail generated on demand from source references — token-efficient but requires the source material to be available and the LLM to reconstruct accurately
+
+**Rationale:** Maps directly to Psyche's existing consolidation architecture: nothing is ever forgotten, information consolidates into increasingly compressed levels. BioML preserves all levels while the connectome operates at its current working level. The supplement is prose because that's what it naturally is — a factual narrative consumed as text, not parsed structurally. The structured annotations in the core event already capture the psychological significance; the prose adds the substance behind them.
+
+| Psyche level | BioML equivalent |
+|---|---|
+| Behavioral attractor | Entity-level `psych` pattern |
+| Community summary | Period-level description |
+| Graduated cognitive node | Event `description` |
+| Raw experience memory | Linked prose supplement |
+| Source material | `source:` references |
+
+**Trade-offs:** Supplemental files add storage. Linked content can become orphaned. The boundary between "enough in the description" and "needs a supplement" is a judgment call.
+
+**Sources:** Consolidation pipeline (CommunitySummaryPhase, ExperienceConsolidationPhase, memory hygiene), Psyche memory hierarchy, existing prose biography (biographies/darwin/beagle-sa-guided.md)
+
+**Exploration:** deep-analysis
+
+**Status:** captured
