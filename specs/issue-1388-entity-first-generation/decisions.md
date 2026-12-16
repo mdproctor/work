@@ -261,7 +261,7 @@ The parser treats blocks with `superseded-by:` as lower-layer content; they are 
 
 Two distinct operations on BioML blocks:
 
-1. **Content supersession** — a new block replaces an existing one (D13 merge step, cycles 1-2 consolidation). The original is marked `superseded: true` with `superseded-by: <block-id>` pointing to its replacement. The new block is a separate record. This follows the platform's `MindMapStore.supersede(targetId, supersedingId)` / `CaseMemoryStore.supersede(memoryId, supersedingMemoryId)` model — two distinct records, the original filtered from default queries but retained for provenance.
+1. **Content supersession** — a new block replaces an existing one (D13 merge step, cycles 1-2 consolidation). The original carries `superseded-by: <block-id>` pointing to its replacement; the replacement carries `replaces: [<block-id>, ...]` listing absorbed originals (see D6 §Anchor syntax). Two distinct records; the original filtered from default queries but retained for provenance. This follows the platform's `MindMapStore.supersede(targetId, supersedingId)` / `CaseMemoryStore.supersede(memoryId, supersedingMemoryId)` model.
 
 2. **Annotation enrichment** — adding `psych` sub-blocks to existing blocks (Cycle 3). No new block version is created, no supersession occurs. The event block's content fields (`description:`, `when:`, `where:`, `source:`) are unchanged; `@participant` sub-blocks gain `psych` sub-sub-blocks. This is additive metadata, not content replacement. The block remains at its original layer.
 
