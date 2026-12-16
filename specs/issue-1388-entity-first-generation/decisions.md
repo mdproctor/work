@@ -370,7 +370,9 @@ The title — "content is permanent, understanding is layered" — encodes this 
 
 ## D15: Themes as emergent — discovered in gestation, not generated in seed
 
-**Choice:** Cross-cutting narrative elements (themes, muses, tensions, wounds, drives) emerge in cycles 1-2 when the LLM reads all events together and discovers patterns. The seed generates episodes. Gestation discovers what connects them. Themes are written as `@theme` blocks (see D6, D7) — a first-class top-level block type with `type:`, `description:`, `manifests-in:`, and `relates:` fields linking back to the events that instantiate them.
+**Choice:** Cross-cutting narrative elements (themes, muses, tensions, wounds, drives) emerge in cycles 1-2 when the LLM discovers patterns from the **compiled connectome** — a queryable graph representation of all events, entities, and relationships. The seed generates episodes. Gestation discovers what connects them. Themes are written as `@theme` blocks (see D6, D7) — a first-class top-level block type with `type:`, `description:`, `manifests-in:`, and `relates:` fields linking back to the events that instantiate them.
+
+**Scalability:** Theme discovery does not require the full raw BioML event corpus in a single LLM context window (which would contradict D16's scalability constraint). The compiled connectome provides a structured graph — entity nodes, relationship edges, experience memory summaries — that the cycle orchestrator queries selectively to build focused prompts for the LLM. The LLM receives graph-derived context (entity clusters, relationship patterns, temporal co-occurrence) rather than raw event text. Cross-period thematic coherence (Habermas & Bluck) is discoverable from the graph structure because the connectome preserves the multi-entity, multi-period relationships that the seed events established.
 
 **Depends on:** D12 (seed then cycles), D14 (lightweight seed)
 
