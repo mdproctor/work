@@ -32,6 +32,8 @@
 
 **Trade-offs:** Host must decide what to stream back. More enrichment = better recompilation fidelity but larger BioML. Less enrichment = leaner but wider round-trip gap.
 
+**Stream-back content and merge rule:** The D2 enrichment mechanism fires during connectome save (not during the import loop). When cycle 4's CAPS settling produces behavioral attractor values that characterize the agent's standing dispositions, those values stream back to BioML as `computed` overlay updates on entity-level `psych` blocks (annotation enrichment per D11 — no supersession). The write target is: entity `psych` block → `computed` sub-block. If cycle 3 previously wrote a partially-computed overlay for that psych block, the D2 stream-back overwrites it with the lived-experience values; the evidence-weight field updates from `partially-computed` to `fully-computed` (D3 continuum). No merge ambiguity arises because the evidence-weight order is total: fully-computed > partially-computed > declared — later in the evidence continuum always takes precedence. The pipeline-status header (D6/D11) does not add a D2-stream-back field — D2 enrichment is an ongoing lifecycle event across successive save cycles, not a one-time pipeline phase.
+
 **Sources:** CAPS learning (precision-weighted, Pearce-Hall), trust formation (wariness, betrayal recovery), ExperienceConsolidationPhase (graduation), BehavioralSynthesisPhase (attractors)
 
 **Exploration:** deep-analysis
@@ -76,6 +78,10 @@
 
 **Trade-offs:** "Good enough" is not "exact." The recompiled connectome will diverge numerically from the lived one. The research question is how much annotation precision buys how much behavioral fidelity — a calibration loop that teaches us what BioML needs to capture.
 
+**Tier detectability:** The restoration tier is deterministic from the `@pipeline-status` header (D6/D11) — consumers read the header, not the content. A document with `cycle-3: complete` is in the "BioML + calibrated annotations" tier. A document without `cycle-3` in the header is in the "BioML alone" tier. A document with no `@pipeline-status` block at all should be treated as "BioML alone" regardless of content — content inspection (looking for `computed` sub-blocks) is not the detection mechanism because hand-authored BioML may contain `computed` blocks that weren't pipeline-generated.
+
+**Calibrated annotations** in this document refers to the `computed` overlay sub-blocks written by cycle 3 of the import loop (D5, D16) — specifically the SEC dimensions, OCC emotions, and CAPS input node mappings written as `computed` sub-blocks inside `psych` blocks. Not manually tuned CAPS weights or any other external annotation mechanism.
+
 **Sources:** DispositionWeightMapper (CAPS initialization from disposition), biographical seeding (already declarative → CAPS), EmotionReinforcementMapper (teaching from emotions), SituationClassifier (situation → CAPS input)
 
 **Exploration:** deep-analysis
@@ -115,7 +121,27 @@
 
 **Rationale:** BioML is designed for LLM consumption and generation. The `@` markers provide strong enough structural signals that indentation errors are recoverable. Nesting is shallow (entity → period → psych → computed = 4 levels max). The format can be parsed with a straightforward block-scoped parser — simpler than the existing chain manifest parser in corpus.
 
-**Block types:** Three primary top-level block types: `@entity`, `@event`, and `@theme`. Cognitive entry blocks (`@belief`, `@goal`, `@fear`) are secondary blocks anchored to holders.
+**Block types:** Three primary top-level block types: `@entity`, `@event`, and `@theme`. Cognitive entry blocks (`@belief`, `@goal`, `@fear`) are secondary blocks anchored to holders. One metadata block type: `@pipeline-status` (see below).
+
+**Pipeline-status block:** Each BioML document carries a single `@pipeline-status` block at the document root, before all entity/event/theme blocks. This is a metadata block — it is never compiled to a connectome node, never superseded, and never counted in block statistics. The pipeline orchestrator is the exclusive writer; no other component modifies this block.
+
+```
+@pipeline-status
+  seed: complete
+  seed-restructure: complete
+  cycles-1-2: complete | iterations: 3
+  cycle-3: complete
+  cycle-4: complete
+```
+
+Fields:
+- `seed:` — `complete` or `partial` (interrupted generation)
+- `seed-restructure:` — `complete`, `pending`, or absent (not yet run)
+- `cycles-1-2:` — `complete | iterations: N`, `pending`, or absent
+- `cycle-3:` — `complete`, `pending`, or absent
+- `cycle-4:` — `complete`, `pending`, or absent
+
+Restoration tier (D4) is determined from this header — not from content inspection.
 
 **Theme block syntax:** Themes are cross-cutting narrative elements (wounds, drives, tensions, muses) discovered in cycles 1-2. They are written as `@theme` blocks:
 
@@ -278,6 +304,8 @@ The title — "content is permanent, understanding is layered" — encodes this 
 
 **Block-id addressing scheme:** A block-id is `type:name` — the block type prefix followed by the name token from the `@type name` marker. Examples: `event:slavery-argument`, `entity:sulivan`, `theme:intellectual-courage`, `period:beagle-voyage`. The type prefix is required because names may collide across types (an `@period bahia-arrival` and an `@event bahia-arrival` could both exist). Names must be unique within their type across the entire BioML document — not scoped to their parent block. No separate `id:` field is needed; the name after `@type` IS the block-id's name component. The parser validates within-type uniqueness at parse time and rejects documents with duplicate block-ids.
 
+**Document-level pipeline tracking:** Block-level supersession anchors track content changes within the document. Pipeline progress is tracked separately via the `@pipeline-status` header block (D6) — a document-level metadata field recording which pipeline phases have been applied. These two tracking mechanisms serve different purposes: supersession anchors answer "which content is canonical?" while the pipeline-status header answers "which pipeline phases has this document been through?" The `@pipeline-status` block is excluded from block-id uniqueness validation and from layer/supersession logic.
+
 **BioML anchor syntax:** Anchors are represented in BioML using `superseded-by:` and `replaces:` fields (see D6 for syntax), both referencing block-ids in `type:name` format. The Seed Restructure phase writes these anchors when merging duplicate events from overlapping scopes. Later gestation cycles may also write anchors when consolidating or summarizing. The anchor model maps directly to `MindMapStore.supersede()` semantics — a canonical block carries `replaces:` listing absorbed originals; each original carries `superseded-by:` pointing to its canonical. Retrieval follows anchors downward; compilation uses only canonical (non-superseded) blocks.
 
 **Trade-offs:** Storage grows with each layer. Anchor maintenance adds complexity. But deletion loses information permanently, and BioML exists to be the complete record.
@@ -303,6 +331,8 @@ The title — "content is permanent, understanding is layered" — encodes this 
 **Content-computation boundary rule:** A value belongs in BioML if it characterizes **behavior or meaning** (CAPS attractors, trust values, evidence weight, graduated propositions, psychological annotations). A value stays in the connectome if it characterizes **processing state** (access frequency, merge candidate scores, consolidation scheduling metadata, community summary hashes). This rule applies uniformly across all gestation phases. When a phase produces a computed value, classify it by this rule, not by convenience or phase identity. This formalizes D2's stream-update criteria into a general principle applicable to all phases.
 
 **Convergence criterion:** The cycles 1-2 loop terminates when **no new theme-class blocks** (`@theme` with any type) were added in the most recent iteration, OR when the **maximum iteration count** (4) is reached — whichever comes first. "No new blocks" means the previous iteration's BioML layer contains zero new theme-class entries compared to the layer before it. The convergence check is a mechanical block count performed by the cycle orchestrator — not an LLM judgment. A pipeline that runs all 4 iterations when themes converged after 2 wastes cost; a pipeline that uses the max-bound as a convergence proxy misses the distinction.
+
+**Parser dependency:** The convergence check compares `@theme`-class block counts in consecutive BioML layers. This check produces correct results only if the parser correctly recognizes and counts `@theme` blocks (ROB-R1-09). A parser that silently drops `@theme` blocks will report zero new blocks after the first iteration regardless of output, satisfying convergence and causing the pipeline to exit after one effective discovery cycle. The D6 format definition (specifying `@theme` syntax) and the parser implementation of `@theme` block parsing are coupled — the format fix alone does not ensure convergence correctness. These two fixes must be validated together: validate that the convergence detector counts theme blocks correctly only after confirming the parser recognizes them.
 
 **Targeted fixes:** Cycles 3 and 4 may flag specific content gaps. Each flag is resolved by a **targeted single-block LLM call** adding one missing entry to BioML. This is not a re-entry into the cycles 1-2 discovery loop and does not re-run convergence detection. The seed is never regenerated. The bounded fix is: one flag → one LLM call → one block → recompile the affected portion → continue the current cycle. The whole pipeline never re-runs from the seed.
 
@@ -343,6 +373,8 @@ The title — "content is permanent, understanding is layered" — encodes this 
 - **Ordering constraint:** Seed Restructure must complete before cycle 1 begins; cycle 1 compiles from clean BioML layer 0
 
 **Trade-offs:** Some redundant generation tokens from overlapping scopes. But gaps (from non-overlapping boundaries) are worse than duplicates (which merge detection already handles). Clean BioML before compilation keeps anchoring unambiguous.
+
+**Seed Restructure phase cost:** Duplicate detection compares block candidate pairs across scopes. The comparison space is bounded by temporal overlap structure — only scopes with overlapping time ranges can generate duplicate events. For a Gantt chart design where each scope overlaps with K temporal neighbors on average, the pairwise candidate space is O(K × N × M) where N = scope count and M = average blocks per scope — not O(N² × M²) across all pairs. The mechanical pre-filter (date range overlap + participant ID intersection) further eliminates pairs without genuine overlap before the LLM merge review step, reducing LLM calls to genuine merge candidates only. **Recommended scope ceiling:** 20-30 scopes for a typical biography. The key cost driver is temporal overlap density — scope design should minimize unnecessary overlap. Overlapping scopes are correct for content that genuinely spans periods (a relationship that spans decades, a theory that develops across continents); they are not correct for administrative convenience in defining scope boundary positions.
 
 **Sources:** BioML spike session discussions, Gantt chart model, MindMapStore.supersede() (connectome supersession semantics, structurally analogous but distinct)
 
@@ -402,19 +434,29 @@ The title — "content is permanent, understanding is layered" — encodes this 
 
 **Convergence criterion (cycles 1-2):** Settled = no new `@theme`-class blocks added in the most recent iteration. Maximum bound = 4 iterations (cost control). Termination condition: convergence OR max iterations, whichever comes first. The convergence check compares theme-class block counts between consecutive BioML layers — a mechanical count by the cycle orchestrator, not an LLM judgment. A pipeline that runs all 4 iterations when themes converged after 2 wastes cost; a pipeline that uses max-iterations as a convergence proxy misses the distinction.
 
+**Parser dependency:** The convergence check is correct only if the parser recognizes `@theme` blocks (see D12 §Parser dependency). The D6 format definition and the parser's `@theme` parsing implementation must both be in place and validated together before treating convergence detector output as meaningful.
+
 **Targeted fixes (bounded feedback):** Cycle 3 or cycle 4 may flag specific gaps. Two gap types exist with different resolutions:
 
 1. **Interpretive gap** — a missing wound assessment, an undiscovered thematic connection, an event that demonstrates a pattern cycles 1-2 didn't identify. Resolution: a targeted single-block LLM call adding one `@theme`/`@wound`/`@tension`/`@drive` entry to BioML. This is interpretive content that cycles 1-2 would have produced given more iterations.
 
 2. **Dangling reference** — an annotation or theme references a block-id that does not exist in BioML (e.g., a `@theme` with `manifests-in: [event:some-event]` where `event:some-event` was never generated). Resolution: validate the reference against the inventory. If the entity/event exists in the inventory, a targeted single-block seed-style LLM call generates the missing block. If it does not exist in the inventory, the reference is flagged as a hallucination and the annotation is revised — no new content is generated.
 
-   **Dedup safety for dangling-reference fixes:** A dangling reference by definition names a block-id that does not exist in BioML — if the block existed, the reference would resolve, not dangle. ID-level collision is therefore impossible (D11's within-type uniqueness constraint enforces this at parse time). The semantic overlap risk — the same real-world event already represented under a different block-id — is addressed by including the existing BioML block index (block-ids with brief descriptions) as context in the targeted-fix LLM prompt. The LLM can then recognize an existing representation and correct the dangling reference to point to it, rather than generating a duplicate. This is lighter than re-running the Seed Restructure phase and handles semantic overlap that mechanical ID matching would miss. The Seed Restructure phase's ordering constraint (D13) is not violated because targeted-fix blocks are not seed-level content — they are added at the current cycle's layer, not at layer 0.
+   **Dedup safety for dangling-reference fixes:** A dangling reference by definition names a block-id that does not exist in BioML — if the block existed, the reference would resolve, not dangle. ID-level collision is therefore impossible (D11's within-type uniqueness constraint enforces this at parse time). The semantic overlap risk — the same real-world event already represented under a different block-id — requires a structural pre-filter before any new block is generated:
+
+   1. **Structural pre-check (mechanical):** compare the referenced block-id's name against existing same-type block names using fuzzy matching (Jaro-Winkler or similar); for `@event` references, additionally check date range overlap against existing event blocks. This catches the case where a dangling reference names `event:slave-auction-1831` but `event:slavery-argument-canonical` already exists and covers the same real-world event under a different name.
+   2. **Candidate review (LLM, conditional):** if the mechanical check identifies one or more candidates with high name similarity AND date range overlap, present both to an LLM for merge review. The LLM either confirms they are distinct (proceed to generation) or identifies the existing block as the correct target (correct the dangling reference to point to it, no new block generated).
+   3. **Generation (only if no candidate found):** if the mechanical check finds no candidate, generate the new block. The full block index remains in the LLM prompt context to prevent semantic duplication at generation time.
+
+   This three-step path provides structural guarantees that LLM-recall over the full block index alone cannot at scale (200+ events). The Seed Restructure phase's ordering constraint (D13) is not violated because targeted-fix blocks are added at the current cycle's layer, not at layer 0.
 
 Both gap types produce at most one LLM call per flag. This is not a re-entry into the cycles 1-2 discovery loop. The cycles 1-2 convergence detector is not re-run. The seed is never regenerated in bulk. The bounded fix is: one flag → one LLM call → one block (or one annotation revision) → recompile the affected portion → continue the current cycle.
 
-**Cycle 3 — annotation enrichment, not content supersession:** Cycle 3 adds `computed` overlay sub-blocks (see D5) to existing `psych` blocks within `@participant` and `@theme` entries. This is **annotation enrichment** per D11 — no new block versions are created, no supersession occurs. The event block's content fields are unchanged; the `psych` → `computed` sub-block is added within the existing block structure. The two ordered passes (event-level then theme-level) are for internal coherence (theme-level overlays may reference event-level appraisals). The document-level layer counter increments to track that Cycle 3 has processed this document, but no blocks are superseded. The compiler reads the enriched blocks directly on subsequent compilations without LLM invocation.
+**Cycle 3 — annotation enrichment, not content supersession:** Cycle 3 adds `computed` overlay sub-blocks (see D5) to existing `psych` blocks within `@participant` and `@theme` entries. This is **annotation enrichment** per D11 — no new block versions are created, no supersession occurs. The event block's content fields are unchanged; the `psych` → `computed` sub-block is added within the existing block structure. The two ordered passes (event-level then theme-level) are for internal coherence (theme-level overlays may reference event-level appraisals). The `@pipeline-status` header (D6/D11) updates `cycle-3: complete` after both passes finish, recording that this document has been cycle-3 processed — no blocks are superseded. The compiler reads the enriched blocks directly on subsequent compilations without LLM invocation.
 
-**Cycle 4 — computation only, no new BioML layer:** Cycle 4 runs CAPS settling on the compiled connectome — a mathematical operation (no LLM calls, no new BioML blocks). Its output is connectome runtime state (initialized CAPS weights, PAD baseline, trust graph). These are processing-state values (see D12 content-computation rule) and stay in the connectome. Any behavioral attractor CAPS settled to that characterizes the agent's disposition streams back to BioML as a D2 enrichment, not as a cycle 4 layer.
+**Cycle 4 — computation only, no new BioML layer:** Cycle 4 runs CAPS settling on the compiled connectome — a mathematical operation (no LLM calls, no new BioML writes during the import loop). Its output is connectome runtime state (initialized CAPS weights, PAD baseline, trust graph). These are processing-state values (see D12 content-computation rule) and stay in the connectome. The cycle table's "no new BioML layer" is accurate for the import loop context — cycle 4 produces no BioML writes during import loop execution.
+
+**D2 enrichment from Cycle 4 (post-import-loop lifecycle):** Behavioral attractor CAPS values settled during cycle 4 characterize the agent's dispositions. These values are NOT written to BioML during the import loop. The D2 enrichment mechanism (see D2 §Stream-back content and merge rule) is a separate lifecycle operation that fires during connectome save (after the agent has lived). At that point, settled attractor values stream back as fully-computed `computed` overlay updates on entity-level `psych` blocks (annotation enrichment per D11 — no supersession). This is not a cycle 4 output — it is a later-lifecycle event triggered by connectome save, using cycle 4's mathematical results as input. The `@pipeline-status` header records `cycle-4: complete` to indicate that CAPS initialization was performed; the D2 stream-back is an ongoing lifecycle operation that updates the document over successive save cycles.
 
 The cycle architecture naturally produces the multi-resolution content hierarchy (D8): seed = full detail, themes = abstraction, annotations = metadata, CAPS = computational. Each layer anchors to the one below.
 
