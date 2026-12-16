@@ -63,7 +63,7 @@
 **Choice:** BioML with calibrated annotations is sufficient to restore a behaviorally equivalent agent without a connectome snapshot. The connectome is ephemeral — compiled from BioML when needed. Three restoration tiers exist:
 
 1. **BioML alone** — good enough for most practical use (fork, transfer, restart). Gestation converges the compiled connectome from BioML's annotations.
-2. **BioML + calibrated annotations** — experimentally tuned to minimize behavioral divergence from the lived connectome. The sweet spot for production use.
+2. **BioML + calibrated annotations** — experimentally tuned to minimize behavioral divergence from the lived connectome. The sweet spot for production use. Calibrated annotations are the structural psych annotations produced by Cycle 3 of the import loop (see D16). The calibration research loop — measuring divergence between recompiled and lived connectomes, then adjusting what Cycle 3 captures — teaches which annotations are load-bearing for behavior.
 3. **Full connectome snapshot (AgentSnapshot)** — exact numerical replay for scientific reproducibility. Optional, not required for normal operation.
 
 **Depends on:** D2 (enrichment feedback), D3 (evidence weight continuum)
@@ -195,6 +195,8 @@
 
 **Choice:** BioML generation is exhaustive. The LLM captures every event, goal, belief, fear, reflection, and relationship it can derive — no artificial limits, no curation at generation time. Downstream processing (restructuring pass, gestation cycles) handles relevance ranking and impact categorization.
 
+**Note:** 'Exhaustive' here means content breadth — the full set of events, goals, beliefs, fears, reflections, and relationships derivable from the source material. It does not mean annotation depth. Seed BioML has prose bodies but no psych annotation fields (`felt:`, `mechanism:`, `trigger:`); those are added in Cycle 3 (see D14, D16). The **inventory** referenced throughout D10–D16 is the entity completeness checklist from upstream processing (#1388) — a structured manifest of entities, events, and known relationships for the character, independent of this generation run.
+
 **Depends on:** D9 (generation strategy)
 
 **Alternatives:**
@@ -224,6 +226,8 @@
 
 **Rationale:** Consolidation is zoom levels, not deletion. Retrieval hits the top layer by default (consolidated view). Depth queries follow anchors down to original content from the seed. Aligns with existing supersession in MindMapStore and CaseMemoryStore. Layers give supersession natural structure: layer N supersedes content from layers 0..N-1.
 
+**Layer representation in BioML format:** Each block carries an optional `layer: N` field (integer; seed = 0, Nth gestation cycle = N). Consolidated blocks that replace earlier content carry `supersedes: [block-id, ...]` naming the blocks they replace — this is the anchor syntax that makes "consolidated summaries anchor back to the granular content they replaced" concrete in the DSL. These fields must be defined in the companion design doc and produced by the consolidation pipeline step.
+
 **Trade-offs:** Storage grows with each layer. Anchor maintenance adds complexity. But deletion loses information permanently, and BioML exists to be the complete record.
 
 **Sources:** MindMapStore.supersede(), CaseMemoryStore.supersede(), consolidation pipeline, pipeline cycle (#1370)
@@ -234,7 +238,7 @@
 
 ## D12: Pipeline shape — seed then gestation/generation cycles
 
-**Choice:** Two distinct phases. The **seed** is pure generation from raw material (inventory, chat log, literature) — a one-shot producing the initial BioML. **Cycles** are iterative gestation/generation loops: compile BioML → connectome, generate from the graph (patterns, moods, contradictions), compute runtime values (CAPS, PAD, trust), stream content back to BioML as the next layer, repeat until convergence.
+**Choice:** Two distinct phases. The **seed** is pure generation from raw material (inventory, chat log, literature) — a one-shot producing the initial BioML. **Cycles** are gestation/generation passes: compile BioML → connectome, generate from the compiled graph, stream results back to BioML as a new layer. What each cycle does depends on its type (see D16): discovery cycles (1-2) find themes and patterns; the annotation cycle (3) adds psych markup; the computation cycle (4) does mathematical settling (CAPS, PAD, trust). Not every cycle computes CAPS — the pipeline builds toward computation progressively, with Cycle 4 as the sole computation step.
 
 **Depends on:** D10 (exhaustive generation), D11 (layered consolidation)
 
@@ -242,9 +246,9 @@
 - Single generation pass with no iteration — misses patterns that only emerge from the compiled graph
 - Generation and gestation as separate concerns — artificial; gestation IS generation at a higher abstraction level
 
-**Rationale:** Each cycle generates from richer input than the last. The seed works from raw knowledge. Cycle 1 sees the graph and finds contradictions, trajectories, gaps. Cycle 2 sees the patterns cycle 1 found. Gestation produces both content (new BioML layers) and computation (connectome runtime values) — the lifecycle split determines where each goes.
+**Rationale:** Each cycle generates from richer input than the last. The seed works from raw knowledge. Cycle 1 sees the graph and finds contradictions, trajectories, gaps. Cycle 2 sees the patterns cycle 1 found. Gestation produces content (new BioML layers) across cycles 1-3, and computation (connectome runtime values) in Cycle 4 — the lifecycle split determines where each goes.
 
-**Trade-offs:** Multiple cycles = higher cost. Convergence detection needed. The boundary between content (→ BioML) and computation (→ engram) is a judgment call per gestation phase.
+**Trade-offs:** Multiple cycles = higher cost. Convergence detection needed. The boundary between content (→ BioML) and computation (→ connectome state) is a judgment call per gestation phase.
 
 **Sources:** Pipeline cycle (#1370), gestation pipeline phases, BioML spike session
 
@@ -266,9 +270,10 @@
 **Rationale:** Life content is naturally interleaved (Gantt chart model). A relationship spans decades. A theory develops across continents. A psychological pattern recurs throughout. Forcing this into non-overlapping time slices creates artificial gaps. Overlapping scopes accept the interleaved nature and handle the resulting duplicates:
 
 1. **Phase identification** — LLM identifies natural threads/scopes from inventory, with time ranges that overlap freely
-2. **Per-scope generation** — exhaustive BioML, full inventory context, independent calls
+2. **Per-scope generation** — exhaustive content coverage (all events, goals, relationships the inventory supports for this scope, in labelled prose-body form per D14). Full inventory as context. Independent calls, no cross-scope context feeding.
 3. **Restructure in BioML** — detect duplicates mechanically (timeline + entity overlap + text similarity from structured fields), LLM reviews and merges candidates, originals superseded (not deleted), producing clean BioML
 4. **Compile** — deterministic, every connectome node anchors to exactly one canonical BioML block
+5. **Prose supplement generation** — a separate pass after the merge step, one supplement per canonical event. Not generated per scope. See D9.
 
 Detection is mechanical (structured BioML makes this easy — dates, entity IDs, event IDs). Merge needs LLM judgment (is this the same event or distinct? what's unique in each?). The LLM is shown both versions explicitly, asked to preserve everything unique, not smooth into a rewrite. Originals stay superseded underneath — merge is verifiable.
 
@@ -290,7 +295,9 @@ Detection is mechanical (structured BioML makes this easy — dates, entity IDs,
 - Full structured DSL at seed time (what the spike built) — forces constrained generation, loses content quality to format compliance. Format deviations compound at scale. Novel DSL the LLM never saw in training.
 - Pure prose with no structure — rich content but no navigation, no entity linking, no timeline.
 
-**Rationale:** LLMs generate their richest content in prose. Structured fields become formulaic templates by block 30+. Lightweight structure gives navigation (what type, when, who, how it connects) while keeping the LLM in its natural generation mode. Structural depth (psych annotations, CAPS mappings) added in later cycles by focused LLM passes that read prose in context — annotation, not extraction. The gestation LLM has the full prose in context, so reconnecting and annotating is not lossy.
+**Rationale:** LLMs generate their richest content in prose. Structured fields become formulaic templates by block 30+. Lightweight structure gives navigation (what type, when, who, how it connects) while keeping the LLM in its natural generation mode. Structural depth (psych annotations, CAPS mappings) added by **Cycle 3** (see D16) — focused LLM passes that read the full prose in context, annotating what's already there rather than extracting. The seed never has psych fields; Cycle 3 adds them. This is annotation, not extraction — the gestation LLM has the full prose in context, so reconnecting and annotating is not lossy.
+
+**Note on D5 relationship:** D5 describes a compiler-time LLM fallback that generates the computed overlay when no psych annotations exist at compile time. This fallback handles legacy or partial BioML; Cycle 3 is the primary annotation path for new generation. The two are not the same: Cycle 3 runs before compilation and writes psych fields to BioML; D5's compiler fallback runs during compilation as a last resort if Cycle 3 was skipped.
 
 **Sources:** BioML spike — parser hardened 3 times for format deviations; prose biography had deeper insight per word than structured BioML; McAdams (episodes are naturally narrative)
 
@@ -327,7 +334,13 @@ Detection is mechanical (structured BioML makes this easy — dates, entity IDs,
 | 3 | How it works psychologically | Structural annotations — 2 passes: event-level then theme-level |
 | 4 | How the mind operates | CAPS computation, connectome (mathematical settling) |
 
-Feedback is surgical: cycle 3 flags content gaps → targeted cycle 1-2 addition. Cycle 4 finds implausible profiles → trace anchoring chain to specific blocks → targeted fix. The whole pipeline never re-runs.
+**Convergence criterion (cycles 1-2):** 'Settled' means no new themes, wounds, drives, or cross-event connections were discovered in this pass that were not present in the prior pass. The minimum of 2 passes ensures at least one cross-pass opportunity — Cycle 2 can discover patterns across the patterns Cycle 1 found. The maximum of 4 caps cost: discovery yields diminish steeply after round 2; rounds 3-4 are refinements, not novel discoveries.
+
+**Cycle 3 as calibrated annotations:** Cycle 3's structural annotations are D4's 'calibrated annotations'. The calibration research loop — measuring divergence between recompiled and lived connectomes — teaches what Cycle 3 must annotate to minimize that divergence. The annotation passes (event-level, then theme-level) are the mechanism; the calibration loop is the ongoing tuning that determines what those passes should focus on.
+
+**Theme-level annotation format:** Cycle 3's theme-level annotation pass requires a `@theme` block with a `psych` sub-block in the BioML format. This block type is not yet defined in the companion design doc and must be specified before Cycle 3's second pass can be implemented. A GitHub issue must be filed to track this format gap.
+
+**Surgical feedback mechanism:** When Cycle 3 flags a content gap, the feedback triggers a targeted scope-limited re-run of cycles 1-2 against the affected content — not a full pipeline restart. The result is a new BioML layer (D11) on affected blocks, following the `layer: N` / `supersedes: [...]` structure. When Cycle 4 finds an implausible CAPS profile, it traces the anchor chain (D11 `supersedes` links) to the specific BioML block producing the implausible input, then issues a targeted annotation correction — a new layer on that block which Cycle 3 re-annotates for the affected events and Cycle 4 recomputes locally. The pipeline never re-runs in full because the layer model (D11) localizes the fix to the affected anchor chain.
 
 The cycle architecture naturally produces the multi-resolution content hierarchy (D8): seed = full detail, themes = abstraction, annotations = metadata, CAPS = computational. Each layer anchors to the one below.
 
