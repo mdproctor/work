@@ -251,3 +251,31 @@
 **Exploration:** design-discussion
 
 **Status:** captured
+
+## D13: Generation scoping — overlapping threads, mechanical detection, LLM merge, clean BioML
+
+**Choice:** Seed generation uses overlapping scopes (like a Gantt chart — concurrent threads across time, not sequential periods). Each scope is an independent LLM call with the full inventory as context. No cumulative output fed between calls (doesn't scale with LLMs — eats context window, degrades quality). Duplicates from overlapping scopes are detected mechanically, reviewed and merged by LLM, and resolved in the BioML itself before compilation.
+
+**Depends on:** D10 (exhaustive generation), D11 (layered consolidation)
+
+**Alternatives:**
+- Non-overlapping periods — creates gaps at boundaries; cross-boundary content (coral reef theory spanning voyage → return → publication) gets dropped
+- Each pass sees previous output — doesn't scale; cumulative context from previous passes dominates the window, leaving less room for generation; LLMs don't reliably avoid repeating content they see in context
+- Merge in connectome instead of BioML — creates ambiguous anchoring; merged connectome node points to which BioML version?
+
+**Rationale:** Life content is naturally interleaved (Gantt chart model). A relationship spans decades. A theory develops across continents. A psychological pattern recurs throughout. Forcing this into non-overlapping time slices creates artificial gaps. Overlapping scopes accept the interleaved nature and handle the resulting duplicates:
+
+1. **Phase identification** — LLM identifies natural threads/scopes from inventory, with time ranges that overlap freely
+2. **Per-scope generation** — exhaustive BioML, full inventory context, independent calls
+3. **Restructure in BioML** — detect duplicates mechanically (timeline + entity overlap + text similarity from structured fields), LLM reviews and merges candidates, originals superseded (not deleted), producing clean BioML
+4. **Compile** — deterministic, every connectome node anchors to exactly one canonical BioML block
+
+Detection is mechanical (structured BioML makes this easy — dates, entity IDs, event IDs). Merge needs LLM judgment (is this the same event or distinct? what's unique in each?). The LLM is shown both versions explicitly, asked to preserve everything unique, not smooth into a rewrite. Originals stay superseded underneath — merge is verifiable.
+
+**Trade-offs:** Some redundant generation tokens from overlapping scopes. But gaps (from non-overlapping boundaries) are worse than duplicates (which merge detection already handles). Clean BioML before compilation keeps anchoring unambiguous.
+
+**Sources:** MergeDetectionPhase (alias-aware matching), BioML spike session discussions, Gantt chart model
+
+**Exploration:** design-discussion
+
+**Status:** captured
