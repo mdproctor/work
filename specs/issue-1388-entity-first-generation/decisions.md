@@ -52,7 +52,7 @@
 
 **Trade-offs:** Adds a metadata dimension to every entry. Declared evidence weight is a heuristic, not a measurement — it approximates but can't perfectly match what lived experience would produce.
 
-**Sources:** CapsWeightUpdater (precision-weighted delta rule, Pearce-Hall associability), contributor-guide §CAPS Learning
+**Sources:** CapsWeightUpdater (precision-weighted delta rule, Pearce-Hall), contributor-guide §CAPS Learning
 
 **Exploration:** deep-analysis
 
@@ -63,7 +63,7 @@
 **Choice:** BioML with calibrated annotations is sufficient to restore a behaviorally equivalent agent without a connectome snapshot. The connectome is ephemeral — compiled from BioML when needed. Three restoration tiers exist:
 
 1. **BioML alone** — good enough for most practical use (fork, transfer, restart). Gestation converges the compiled connectome from BioML's annotations.
-2. **BioML + calibrated annotations** — experimentally tuned to minimize behavioral divergence from the lived connectome. The sweet spot for production use. Calibrated annotations are the structural psych annotations produced by Cycle 3 of the import loop (see D16). The calibration research loop — measuring divergence between recompiled and lived connectomes, then adjusting what Cycle 3 captures — teaches which annotations are load-bearing for behavior.
+2. **BioML + calibrated annotations** — experimentally tuned to minimize behavioral divergence from the lived connectome. The sweet spot for production use.
 3. **Full connectome snapshot (AgentSnapshot)** — exact numerical replay for scientific reproducibility. Optional, not required for normal operation.
 
 **Depends on:** D2 (enrichment feedback), D3 (evidence weight continuum)
@@ -94,6 +94,8 @@
 
 **Rationale:** Plays to each system's strengths. LLMs are good at psychological description ("respected, safe, secure-attachment"). The compiler/pipeline is good at mapping to formal vocabulary. The layered approach maps directly to the D3 continuum: declared (human-readable only, no computed block) → partially computed (overlay added by compiler) → fully computed (overlay from lived experience). The human-readable layer stays as documentation forever — you can review what the annotation means even when the pipeline reads the computed values.
 
+**Overlay ownership:** Cycle 3 of the import loop is the component that produces the computed overlay. Cycle 3's two annotation passes (event-level, then theme-level) write `computed` blocks onto psych annotations in BioML. The compiler reads an already-present computed overlay without LLM invocation. The compiler's one-time LLM fallback fires only when compiling BioML authored outside the import loop (e.g., hand-authored or imported from an external tool), where no computed overlay has been written yet. In normal import-loop operation: cycle 3 writes overlay → compiler reads it.
+
 **Trade-offs:** Two representations of the same psychological content. Potential drift between human-readable and computed layers after many enrichment cycles. The human-readable layer may become stale if only the computed overlay is updated — but it remains useful as the original intent/documentation.
 
 **Sources:** #1391 issue (proposed human-readable psych annotations), LlmAppraisalStrategy (SEC dimensions), EmotionMapper (OCC emotions), CapsSettler (CAPS input nodes), DispositionWeightMapper (disposition → weights)
@@ -113,6 +115,47 @@
 
 **Rationale:** BioML is designed for LLM consumption and generation. The `@` markers provide strong enough structural signals that indentation errors are recoverable. Nesting is shallow (entity → period → psych → computed = 4 levels max). The format can be parsed with a straightforward block-scoped parser — simpler than the existing chain manifest parser in corpus.
 
+**Block types:** Three primary top-level block types: `@entity`, `@event`, and `@theme`. Cognitive entry blocks (`@belief`, `@goal`, `@fear`) are secondary blocks anchored to holders.
+
+**Theme block syntax:** Themes are cross-cutting narrative elements (wounds, drives, tensions, muses) discovered in cycles 1-2. They are written as `@theme` blocks:
+
+```
+@theme conflict-avoidance
+  type: wound
+  description:
+    Darwin's near-confrontation at Bahia triggered lifelong aversion
+    to public conflict. Despite deep conviction, he suppressed
+    disagreement systematically, deferring to avoid rupture.
+  manifests-in: [slavery-argument, grey-reconciliation, lyell-disagreement-deferred]
+  relates: vulnerability-to-fitzroy, sedgwick-rejection-fear
+  evidence-weight: declared
+```
+
+**Theme fields:**
+- `type:` — `wound`, `drive`, `tension`, or `muse`
+- `description:` — prose account of the theme and its pattern
+- `manifests-in:` — list of event IDs where this theme is instantiated (reference back to `@event` blocks)
+- `relates:` — cross-references to other themes or entities
+- `evidence-weight:` — declared / partially-computed / fully-computed
+
+**Anchor syntax:** Layered consolidation (D11) uses two anchor fields to track supersession between blocks:
+
+- `superseded-by: <block-id>` — on the original block: marks it as replaced by the canonical merged version
+- `replaces: [block-id-1, block-id-2]` — on the canonical merged block: lists all originals it absorbed
+
+```
+@event slavery-argument-canonical
+  replaces: [slavery-argument-scope1, slavery-argument-scope2]
+  when: 1833
+  ...
+
+@event slavery-argument-scope1
+  superseded-by: slavery-argument-canonical
+  ...
+```
+
+The parser treats blocks with `superseded-by:` as lower-layer content; they are excluded from top-layer reads but accessible via depth queries. Compilation skips superseded blocks — only canonical blocks compile to connectome nodes.
+
 **Trade-offs:** Requires a custom parser. But the parser is bounded in complexity — block-scoped with simple key-value internals. LLMs handle the format reliably at this nesting depth.
 
 **Sources:** #1391 issue (proposed `@entity` syntax), existing custom parsers in codebase (MindMapExtractor, ChainManifest JSON parser)
@@ -123,19 +166,20 @@
 
 ## D7: Document structure — events as top-level blocks with participants
 
-**Choice:** Two primary top-level block types: `@entity` (who they are — schema, personality, standing psych patterns) and `@event` (what happened — participants, their perspectives, outcomes). Events are the natural multi-entity organizing structure. `@period` provides hierarchical temporal nesting. Events contain `@participant` blocks with per-entity psych annotations.
+**Choice:** Three primary top-level block types: `@entity` (who they are — schema, personality, standing psych patterns), `@event` (what happened — participants, their perspectives, outcomes), and `@theme` (what connects events — cross-cutting narrative patterns discovered in cycles 1-2). Events are the natural multi-entity organizing structure. `@period` provides hierarchical temporal nesting. Events contain `@participant` blocks with per-entity psych annotations. Themes reference the events that instantiate them via `manifests-in:`.
 
 **Depends on:** D6 (syntax)
 
 **Alternatives:**
 - Entity-centric only (events nested inside entities) — forces duplication when an event involves multiple people, potential inconsistency
 - Event-centric only (no separate entity blocks) — loses the standing patterns and personality that persist across events
+- Themes nested inside entities or events — themes are cross-cutting by definition; nesting under any single entity or event forces duplication and misrepresents their nature
 
-**Rationale:** Events are naturally multi-entity — the slavery argument involves both Darwin and FitzRoy. Nesting events under one entity forces duplicating the event under every participant. Top-level events described once with per-participant perspectives is cleaner. Entity blocks still needed for standing patterns, personality, and relationships that aren't event-specific. `@period` nesting provides temporal hierarchy (voyage → SA period → Bahia stop → slavery argument).
+**Rationale:** Events are naturally multi-entity — the slavery argument involves both Darwin and FitzRoy. Nesting events under one entity forces duplicating the event under every participant. Top-level events described once with per-participant perspectives is cleaner. Entity blocks still needed for standing patterns, personality, and relationships that aren't event-specific. `@period` nesting provides temporal hierarchy (voyage → SA period → Bahia stop → slavery argument). Themes are cross-cutting by definition — they reference multiple events across multiple periods and entities. Making them top-level (not nested in entities or events) is the only structure that avoids duplication and captures their cross-cutting nature.
 
-**Trade-offs:** Two organizing structures to maintain. The relationship between entity-level patterns and event-level responses needs an explicit linking mechanism (`grounds:` on events, `relates:` for cross-cutting references).
+**Trade-offs:** Three organizing structures to maintain. The relationship between entity-level patterns and event-level responses needs an explicit linking mechanism (`grounds:` on events, `relates:` for cross-cutting references). Theme structure must be defined before cycle 1-2 output can be represented.
 
-**Sources:** Prose biography structure (chronological with multi-person events), GenerationPipeline.java (experience memories per passage)
+**Sources:** Prose biography structure (chronological with multi-person events), GenerationPipeline.java (experience memories per passage), McAdams (1985) — thematic lines as cross-cutting narrative elements
 
 **Exploration:** quick
 
@@ -193,9 +237,7 @@
 
 ## D10: Exhaustive generation — capture everything, rank downstream
 
-**Choice:** BioML generation is exhaustive. The LLM captures every event, goal, belief, fear, reflection, and relationship it can derive — no artificial limits, no curation at generation time. Downstream processing (restructuring pass, gestation cycles) handles relevance ranking and impact categorization.
-
-**Note:** 'Exhaustive' here means content breadth — the full set of events, goals, beliefs, fears, reflections, and relationships derivable from the source material. It does not mean annotation depth. Seed BioML has prose bodies but no psych annotation fields (`felt:`, `mechanism:`, `trigger:`); those are added in Cycle 3 (see D14, D16). The **inventory** referenced throughout D10–D16 is the entity completeness checklist from upstream processing (#1388) — a structured manifest of entities, events, and known relationships for the character, independent of this generation run.
+**Choice:** BioML generation is exhaustive. The LLM captures every event, goal, belief, fear, reflection, and relationship it can derive — no artificial limits, no curation at generation time. Downstream processing (the **Seed Restructure phase**, described in D13 and D16) handles deduplication and supersession. The cycle 1-2 gestation loop handles relevance ranking and impact categorization.
 
 **Depends on:** D9 (generation strategy)
 
@@ -203,13 +245,9 @@
 - Quality targets (aim for N events, M goals) — artificially constrains the LLM, losing content it already knows
 - Short generation then extraction passes — false economy; multiple LLM passes to recover what wasn't said costs more tokens and loses information
 
-**Rationale:** Short generation is a false economy. The prose biography was 961 words for the Beagle period, covering 8/18 key topics. BioML at 7,659 words covered 18/18. Restricting generation then running multiple extraction passes to compensate is more expensive and lossier than spending tokens upfront on exhaustive structured generation. If content runs long, let it finish — a post-generation restructuring pass handles splitting and relevance, seeing the complete output.
+**Rationale:** Short generation is a false economy. The prose biography was 961 words for the Beagle period, covering 8/18 key topics. BioML at 7,659 words covered 18/18. Restricting generation then running multiple extraction passes to compensate is more expensive and lossier than spending tokens upfront on exhaustive structured generation. If content runs long, let it finish — the Seed Restructure phase handles splitting and relevance, seeing the complete output.
 
-**Truncation detection:** BiomlGenerator must verify the LLM response constitutes a structurally complete document before returning. A complete response has block depth = 0 at EOF (no line at positive indentation depth with no subsequent closer). A response that ends mid-block is a truncation — treat as generation failure, not partial success. BiomlParser must expose a `validate()` method that checks structural completeness post-parse.
-
-**Empty response policy:** An empty LLM response triggers retry up to 3× with exponential backoff. After max retries, `generateBioml` throws `BiomlGenerationException` — callers surface this as a coverage gap for that period. `generateBioml` never returns null; callers never need null-guard before passing to the parser.
-
-**Trade-offs:** Larger BioML documents. Needs a restructuring pass. But the restructuring pass sees the complete output and makes better decisions than mid-generation self-editing.
+**Trade-offs:** Larger BioML documents. Needs the Seed Restructure phase. But the Seed Restructure phase sees the complete output and makes better decisions than mid-generation self-editing.
 
 **Sources:** BioML spike session — comparison of 961-word biography vs 7,659-word BioML for Beagle SA period
 
@@ -219,7 +257,15 @@
 
 ## D11: Layered anchored consolidation — content is permanent, understanding is layered
 
-**Choice:** BioML uses layered content with anchored consolidation. Each gestation cycle adds a layer. Consolidation (merge, summarize, supersede) doesn't delete original content — it pushes content down, reducing visibility at higher levels. Consolidated summaries anchor back to the granular content they replaced.
+**Choice:** BioML uses layered content with anchored consolidation. Consolidation (merge, summarize, supersede) doesn't delete original content — it pushes content down, reducing visibility at higher levels. Consolidated summaries anchor back to the granular content they replaced.
+
+Two distinct operations on BioML blocks:
+
+1. **Content supersession** — a new block replaces an existing one (D13 merge step, cycles 1-2 consolidation). The original is marked `superseded: true` with `superseded-by: <block-id>` pointing to its replacement. The new block is a separate record. This follows the platform's `MindMapStore.supersede(targetId, supersedingId)` / `CaseMemoryStore.supersede(memoryId, supersedingMemoryId)` model — two distinct records, the original filtered from default queries but retained for provenance.
+
+2. **Annotation enrichment** — adding `psych` sub-blocks to existing blocks (Cycle 3). No new block version is created, no supersession occurs. The event block's content fields (`description:`, `when:`, `where:`, `source:`) are unchanged; `@participant` sub-blocks gain `psych` sub-sub-blocks. This is additive metadata, not content replacement. The block remains at its original layer.
+
+The title — "content is permanent, understanding is layered" — encodes this distinction. Content (events, descriptions, participants, entities) is governed by the supersession model. Understanding (psych annotations, computed overlays) is enrichment within existing blocks. Cycle 3 adds understanding; it does not supersede content.
 
 **Depends on:** D1 (lifecycle), D2 (enrichment feedback)
 
@@ -230,13 +276,9 @@
 
 **Rationale:** Consolidation is zoom levels, not deletion. Retrieval hits the top layer by default (consolidated view). Depth queries follow anchors down to original content from the seed. Aligns with existing supersession in MindMapStore and CaseMemoryStore. Layers give supersession natural structure: layer N supersedes content from layers 0..N-1.
 
-**Layer and supersession markers (required for the layered model to function):**
-- `@bioml` header includes `layer: N` (integer; 0 = initial seed, incremented by 1 per gestation cycle). Compilation without a layer field assumes layer 0.
-- Any block may carry `superseded: true` to signal it has been replaced by a consolidation in a later layer.
-- Superseded blocks carry `superseded-by: <block-id>` pointing to the replacing block.
-- BiomlCompiler skips all blocks where `superseded: true`. Without this, every recompile inflates the connectome with both original and consolidated content.
-- `BiomlBlock` records must carry `layer`, `superseded`, and `supersededBy` fields. `BiomlDocument.Header` must carry `layer`.
-- Depth queries follow the `superseded-by` chain from consolidated block → original block until the chain terminates.
+**Block-id addressing scheme:** A block-id is `type:name` — the block type prefix followed by the name token from the `@type name` marker. Examples: `event:slavery-argument`, `entity:sulivan`, `theme:intellectual-courage`, `period:beagle-voyage`. The type prefix is required because names may collide across types (an `@period bahia-arrival` and an `@event bahia-arrival` could both exist). Names must be unique within their type across the entire BioML document — not scoped to their parent block. No separate `id:` field is needed; the name after `@type` IS the block-id's name component. The parser validates within-type uniqueness at parse time and rejects documents with duplicate block-ids.
+
+**BioML anchor syntax:** Anchors are represented in BioML using `superseded-by:` and `replaces:` fields (see D6 for syntax), both referencing block-ids in `type:name` format. The Seed Restructure phase writes these anchors when merging duplicate events from overlapping scopes. Later gestation cycles may also write anchors when consolidating or summarizing. The anchor model maps directly to `MindMapStore.supersede()` semantics — a canonical block carries `replaces:` listing absorbed originals; each original carries `superseded-by:` pointing to its canonical. Retrieval follows anchors downward; compilation uses only canonical (non-superseded) blocks.
 
 **Trade-offs:** Storage grows with each layer. Anchor maintenance adds complexity. But deletion loses information permanently, and BioML exists to be the complete record.
 
@@ -248,7 +290,7 @@
 
 ## D12: Pipeline shape — seed then gestation/generation cycles
 
-**Choice:** Two distinct phases. The **seed** is pure generation from raw material (inventory, chat log, literature) — a one-shot producing the initial BioML. **Cycles** are gestation/generation passes: compile BioML → connectome, generate from the compiled graph, stream results back to BioML as a new layer. What each cycle does depends on its type (see D16): discovery cycles (1-2) find themes and patterns; the annotation cycle (3) adds psych markup; the computation cycle (4) does mathematical settling (CAPS, PAD, trust). Not every cycle computes CAPS — the pipeline builds toward computation progressively, with Cycle 4 as the sole computation step.
+**Choice:** Two distinct phases. The **seed** (exhaustive per-scope BioML generation + Seed Restructure phase) produces clean BioML layer 0. **Cycles** are iterative gestation/generation loops: compile BioML → connectome, generate from the graph (patterns, moods, contradictions), compute runtime values (CAPS, PAD, trust), stream content back to BioML as the next layer, repeat until convergence.
 
 **Depends on:** D10 (exhaustive generation), D11 (layered consolidation)
 
@@ -256,18 +298,15 @@
 - Single generation pass with no iteration — misses patterns that only emerge from the compiled graph
 - Generation and gestation as separate concerns — artificial; gestation IS generation at a higher abstraction level
 
-**Rationale:** Each cycle generates from richer input than the last. The seed works from raw knowledge. Cycle 1 sees the graph and finds contradictions, trajectories, gaps. Cycle 2 sees the patterns cycle 1 found. Gestation produces content (new BioML layers) across cycles 1-3, and computation (connectome runtime values) in Cycle 4 — the lifecycle split determines where each goes.
+**Rationale:** Each cycle generates from richer input than the last. The seed works from raw knowledge. Cycle 1 sees the graph and finds contradictions, trajectories, gaps. Cycle 2 sees the patterns cycle 1 found. Gestation produces both content (new BioML layers) and computation (connectome runtime values) — the lifecycle split determines where each goes.
 
-**Phase sequentiality:** Phases within a cycle are strictly sequential. No concurrent writes to the BioML file within a cycle. Each cycle appends exactly one new numbered layer after all its phases complete. Architectures that parallelize gestation work must route results through a coordinator that sequences BioML writes — concurrent direct writes are not permitted.
+**Content-computation boundary rule:** A value belongs in BioML if it characterizes **behavior or meaning** (CAPS attractors, trust values, evidence weight, graduated propositions, psychological annotations). A value stays in the connectome if it characterizes **processing state** (access frequency, merge candidate scores, consolidation scheduling metadata, community summary hashes). This rule applies uniformly across all gestation phases. When a phase produces a computed value, classify it by this rule, not by convenience or phase identity. This formalizes D2's stream-update criteria into a general principle applicable to all phases.
 
-**Convergence criteria (operational definition of "until settled"):** Cycles 1-2 terminate on the first satisfied condition:
-1. No new thematic blocks (`@theme`, `@wound`, `@tension`, `@drive`) added in the latest cycle — primary criterion
-2. Total content volume added per cycle < 5% of the previous cycle's addition — secondary criterion
-3. Maximum cycle count reached (default: 4, configurable) — hard fallback
+**Convergence criterion:** The cycles 1-2 loop terminates when **no new theme-class blocks** (`@theme` with any type) were added in the most recent iteration, OR when the **maximum iteration count** (4) is reached — whichever comes first. "No new blocks" means the previous iteration's BioML layer contains zero new theme-class entries compared to the layer before it. The convergence check is a mechanical block count performed by the cycle orchestrator — not an LLM judgment. A pipeline that runs all 4 iterations when themes converged after 2 wastes cost; a pipeline that uses the max-bound as a convergence proxy misses the distinction.
 
-**Content-vs-computation boundary enforcement:** Enrichment feedback written to BioML during save must pass schema validation before being applied. Validation rejects field names not in the BioML vocabulary. Access frequency counters, merge detection state, consolidation scheduling state, and community summary hashes are not valid BioML field names and are rejected at the validation boundary — not silently ignored.
+**Targeted fixes:** Cycles 3 and 4 may flag specific content gaps. Each flag is resolved by a **targeted single-block LLM call** adding one missing entry to BioML. This is not a re-entry into the cycles 1-2 discovery loop and does not re-run convergence detection. The seed is never regenerated. The bounded fix is: one flag → one LLM call → one block → recompile the affected portion → continue the current cycle. The whole pipeline never re-runs from the seed.
 
-**Trade-offs:** Multiple cycles = higher cost. The boundary between content (→ BioML) and computation (→ connectome state) is a judgment call per gestation phase, enforced by the validation layer rather than by convention alone.
+**Trade-offs:** Multiple cycles = higher cost. The convergence detector needs to compare BioML layers across iterations (block count in theme-class types). Targeted fixes add implementation complexity but keep cost bounded.
 
 **Sources:** Pipeline cycle (#1370), gestation pipeline phases, BioML spike session
 
@@ -275,9 +314,9 @@
 
 **Status:** captured
 
-## D13: Generation scoping — overlapping threads, mechanical detection, LLM merge, clean BioML
+## D13: Generation scoping — overlapping threads, Seed Restructure phase, clean BioML
 
-**Choice:** Seed generation uses overlapping scopes (like a Gantt chart — concurrent threads across time, not sequential periods). Each scope is an independent LLM call with the full inventory as context. No cumulative output fed between calls (doesn't scale with LLMs — eats context window, degrades quality). Duplicates from overlapping scopes are detected mechanically, reviewed and merged by LLM, and resolved in the BioML itself before compilation.
+**Choice:** Seed generation uses overlapping scopes (like a Gantt chart — concurrent threads across time, not sequential periods). Each scope is an independent LLM call with the full inventory as context. No cumulative output fed between calls (doesn't scale with LLMs — eats context window, degrades quality). Duplicates from overlapping scopes are detected and merged by the **Seed Restructure phase** — a named pipeline phase that runs after seed generation and before cycle 1 — producing clean BioML layer 0.
 
 **Depends on:** D10 (exhaustive generation), D11 (layered consolidation)
 
@@ -288,19 +327,24 @@
 
 **Rationale:** Life content is naturally interleaved (Gantt chart model). A relationship spans decades. A theory develops across continents. A psychological pattern recurs throughout. Forcing this into non-overlapping time slices creates artificial gaps. Overlapping scopes accept the interleaved nature and handle the resulting duplicates:
 
-1. **Phase identification** — LLM identifies natural threads/scopes from inventory, with time ranges that overlap freely. Scope bounds: maximum scope count is configurable (default 12); minimum 2 scopes required; sum of scope durations / total life duration ≤ 3× (bounded redundancy). Scope diversity: scopes must not all be life-spanning — the prompt requires coverage of different time ranges or entity clusters. If the LLM produces scopes violating these bounds, the pipeline rejects and re-prompts once before aborting with a structured error.
-2. **Per-scope generation** — exhaustive content coverage (all events, goals, relationships the inventory supports for this scope, in labelled prose-body form per D14). Full inventory as context. Independent calls, no cross-scope context feeding.
-3. **Restructure in BioML** — detect duplicates mechanically (timeline + entity overlap + text similarity from structured fields), LLM reviews and merges candidates, originals superseded (not deleted), producing clean BioML
+1. **Phase identification** — LLM identifies natural threads/scopes from inventory, with time ranges that overlap freely
+2. **Per-scope generation** — exhaustive BioML, full inventory context, independent calls
+3. **Seed Restructure phase** — detect duplicates, LLM merge review, supersession anchors written in BioML; output is clean BioML layer 0
 4. **Compile** — deterministic, every connectome node anchors to exactly one canonical BioML block
-5. **Prose supplement generation** — a separate pass after the merge step, one supplement per canonical event. Not generated per scope. See D9.
 
-Detection is mechanical (structured BioML makes this easy — dates, entity IDs, event IDs). Merge needs LLM judgment (is this the same event or distinct? what's unique in each?). The LLM is shown both versions explicitly, asked to preserve everything unique, not smooth into a rewrite. Originals stay superseded underneath — merge is verifiable.
+**Seed Restructure phase — interface and ownership:**
 
-**Targeted additions run through merge detection:** Targeted cycle 1-2 additions generated in response to cycle 3 gap flags are appended to BioML as a new layer. After appending, the merge detection step MUST run again on the full BioML to find new duplicates between targeted content and existing content. The cycle 3 → targeted cycle 1-2 path is not exempt from duplicate detection.
+- **Input:** the full set of overlapping-scope BioML fragments (one document per scope, each containing independently generated blocks)
+- **Output:** clean BioML layer 0 with canonical blocks; superseded originals marked with `superseded-by:` anchors; canonical blocks marked with `replaces:` lists (see D6, D11)
+- **Duplicate detection:** mechanical comparison of structured fields — date ranges, participant entity IDs, event IDs, description text similarity. This is a **distinct component** from the connectome-level `MergeDetectionPhase`. `MergeDetectionPhase` operates on `MindMapNode` objects after compilation, using Jaro-Winkler name similarity and neighbor graph overlap on the connectome (`MergeDetectionPhase.java:28`). BioML-level detection operates pre-compilation on structured fields in BioML documents. These are different algorithms on different representations. The BioML-level duplicate detector is a new component, not a reuse of `MergeDetectionPhase`.
+- **Merge review:** LLM shown both candidate versions, asked to produce a canonical form preserving everything unique; not a prose rewrite
+- **ID policy:** canonical merged block receives a stable ID derived from its content; originals retain their original IDs, each with `superseded-by: <canonical-id>`
+- **Supersession anchor ownership:** the Seed Restructure phase is the exclusive writer of supersession anchors for seed-level content; no other phase writes anchors for layer 0 blocks
+- **Ordering constraint:** Seed Restructure must complete before cycle 1 begins; cycle 1 compiles from clean BioML layer 0
 
 **Trade-offs:** Some redundant generation tokens from overlapping scopes. But gaps (from non-overlapping boundaries) are worse than duplicates (which merge detection already handles). Clean BioML before compilation keeps anchoring unambiguous.
 
-**Sources:** MergeDetectionPhase (alias-aware matching), BioML spike session discussions, Gantt chart model
+**Sources:** BioML spike session discussions, Gantt chart model, MindMapStore.supersede() (connectome supersession semantics, structurally analogous but distinct)
 
 **Exploration:** design-discussion
 
@@ -316,9 +360,7 @@ Detection is mechanical (structured BioML makes this easy — dates, entity IDs,
 - Full structured DSL at seed time (what the spike built) — forces constrained generation, loses content quality to format compliance. Format deviations compound at scale. Novel DSL the LLM never saw in training.
 - Pure prose with no structure — rich content but no navigation, no entity linking, no timeline.
 
-**Rationale:** LLMs generate their richest content in prose. Structured fields become formulaic templates by block 30+. Lightweight structure gives navigation (what type, when, who, how it connects) while keeping the LLM in its natural generation mode. Structural depth (psych annotations, CAPS mappings) added by **Cycle 3** (see D16) — focused LLM passes that read the full prose in context, annotating what's already there rather than extracting. The seed never has psych fields; Cycle 3 adds them. This is annotation, not extraction — the gestation LLM has the full prose in context, so reconnecting and annotating is not lossy.
-
-**Note on D5 relationship:** D5 describes a compiler-time LLM fallback that generates the computed overlay when no psych annotations exist at compile time. This fallback handles legacy or partial BioML; Cycle 3 is the primary annotation path for new generation. The two are not the same: Cycle 3 runs before compilation and writes psych fields to BioML; D5's compiler fallback runs during compilation as a last resort if Cycle 3 was skipped.
+**Rationale:** LLMs generate their richest content in prose. Structured fields become formulaic templates by block 30+. Lightweight structure gives navigation (what type, when, who, how it connects) while keeping the LLM in its natural generation mode. Structural depth (psych annotations, CAPS mappings) added in later cycles by focused LLM passes that read prose in context — annotation, not extraction. The gestation LLM has the full prose in context, so reconnecting and annotating is not lossy.
 
 **Sources:** BioML spike — parser hardened 3 times for format deviations; prose biography had deeper insight per word than structured BioML; McAdams (episodes are naturally narrative)
 
@@ -328,14 +370,7 @@ Detection is mechanical (structured BioML makes this easy — dates, entity IDs,
 
 ## D15: Themes as emergent — discovered in gestation, not generated in seed
 
-**Choice:** Cross-cutting narrative elements (themes, muses, tensions, wounds, drives) emerge in cycles 1-2 through chunked two-pass discovery. The seed generates episodes. Gestation discovers what connects them.
-
-**Two-pass theme discovery (resolves D16 scalability constraint):**
-
-- **Pass 1 (within-scope themes):** Each temporal scope from the seed phase (D13) is processed independently — the LLM reads that scope's events and extracts within-scope thematic elements (`@theme`, `@wound`, `@tension`, `@drive` blocks with `scope:` annotation). This is bounded by scope size and consistent with D16's constraint that full cumulative output never enters a single LLM context.
-- **Pass 2 (cross-scope synthesis):** The LLM reads the compact theme sets from Pass 1 (not the full event corpus) and identifies cross-scope patterns. Only theme summaries go into context — per-scope theme output is orders of magnitude smaller than the full event list. Cross-period thematic coherence (Habermas & Bluck — the stated rationale) is achieved here.
-
-This eliminates the apparent contradiction with D16: neither pass puts the full event corpus in a single LLM context window.
+**Choice:** Cross-cutting narrative elements (themes, muses, tensions, wounds, drives) emerge in cycles 1-2 when the LLM reads all events together and discovers patterns. The seed generates episodes. Gestation discovers what connects them. Themes are written as `@theme` blocks (see D6, D7) — a first-class top-level block type with `type:`, `description:`, `manifests-in:`, and `relates:` fields linking back to the events that instantiate them.
 
 **Depends on:** D12 (seed then cycles), D14 (lightweight seed)
 
@@ -343,7 +378,7 @@ This eliminates the apparent contradiction with D16: neither pass puts the full 
 - Generate themes alongside events in one pass — asks the LLM to simultaneously write the story and understand it (different cognitive operations)
 - Predefined theme taxonomy — constrains discovery to expected patterns
 
-**Rationale:** McAdams' life story model: thematic lines are discovered retrospectively, not stated alongside episodes. Habermas & Bluck (2000): thematic coherence is what makes a life story feel like it belongs to one person — discovered by looking across events, not by writing it alongside them.
+**Rationale:** McAdams' life story model: thematic lines are discovered retrospectively, not stated alongside episodes. Habermas & Bluck (2000): thematic coherence is what makes a life story feel like it belongs to one person — discovered by looking across events, not by writing it alongside them. The `@theme` block type (D6/D7) gives themes a defined structure and clear compilation target — themes compile to recurring-thought scoring patterns in the connectome, with `manifests-in:` events compiling to the evidence graph.
 
 **Sources:** McAdams (1985) — nuclear episodes, thematic lines; Habermas & Bluck (2000) — four types of global coherence; Bruner (1987) — life as narrative
 
@@ -353,34 +388,29 @@ This eliminates the apparent contradiction with D16: neither pass puts the full 
 
 ## D16: Cycle architecture — progressive resolution with bounded feedback
 
-**Choice:** Four cycle types progressing from concrete to abstract to structured to computed:
+**Choice:** Five pipeline phases progressing from raw generation to computed:
 
-| Cycle | Does | Output |
-|-------|------|--------|
-| Seed | What happened | Labelled entity-tagged prose |
-| 1-2 loop | What it means | Themes, wounds, drives (loop 2-4× until settled) |
-| 3 | How it works psychologically | Structural annotations — 2 passes: event-level then theme-level |
-| 4 | How the mind operates | CAPS computation, connectome (mathematical settling) |
+| Phase | Does | Input | Output |
+|-------|------|-------|--------|
+| Seed | What happened — exhaustive per-scope BioML | Inventory, sources | Overlapping-scope BioML fragments |
+| Seed Restructure | Dedup and clean the seed | Overlapping-scope fragments | Clean BioML layer 0 (canonical blocks, supersession anchors) |
+| Cycles 1-2 loop | What it means — discover cross-cutting patterns | Compiled connectome from layer 0 | `@theme` blocks (loop until convergence or max 4×) |
+| Cycle 3 | How it works psychologically — annotation enrichment (D11) | BioML with themes | `computed` overlay sub-blocks added to existing `psych` blocks (2 ordered passes: event-level then theme-level; no new block versions, no supersession) |
+| Cycle 4 | How the mind operates | BioML with computed overlay | CAPS initialization, connectome settling (no new BioML layer) |
 
-**Convergence criterion (cycles 1-2):** 'Settled' means no new themes, wounds, drives, or cross-event connections were discovered in this pass that were not present in the prior pass. The minimum of 2 passes ensures at least one cross-pass opportunity — Cycle 2 can discover patterns across the patterns Cycle 1 found. The maximum of 4 caps cost: discovery yields diminish steeply after round 2; rounds 3-4 are refinements, not novel discoveries.
+**Convergence criterion (cycles 1-2):** Settled = no new `@theme`-class blocks added in the most recent iteration. Maximum bound = 4 iterations (cost control). Termination condition: convergence OR max iterations, whichever comes first. The convergence check compares theme-class block counts between consecutive BioML layers — a mechanical count by the cycle orchestrator, not an LLM judgment. A pipeline that runs all 4 iterations when themes converged after 2 wastes cost; a pipeline that uses max-iterations as a convergence proxy misses the distinction.
 
-**Cycle 3 as calibrated annotations:** Cycle 3's structural annotations are D4's 'calibrated annotations'. The calibration research loop — measuring divergence between recompiled and lived connectomes — teaches what Cycle 3 must annotate to minimize that divergence. The annotation passes (event-level, then theme-level) are the mechanism; the calibration loop is the ongoing tuning that determines what those passes should focus on.
+**Targeted fixes (bounded feedback):** Cycle 3 or cycle 4 may flag specific gaps. Two gap types exist with different resolutions:
 
-**Theme-level annotation format:** Cycle 3's theme-level annotation pass requires a `@theme` block with a `psych` sub-block in the BioML format. This block type is not yet defined in the companion design doc and must be specified before Cycle 3's second pass can be implemented. A GitHub issue must be filed to track this format gap.
+1. **Interpretive gap** — a missing wound assessment, an undiscovered thematic connection, an event that demonstrates a pattern cycles 1-2 didn't identify. Resolution: a targeted single-block LLM call adding one `@theme`/`@wound`/`@tension`/`@drive` entry to BioML. This is interpretive content that cycles 1-2 would have produced given more iterations.
 
-**Surgical feedback mechanism:** When Cycle 3 flags a content gap, the feedback triggers a targeted scope-limited re-run of cycles 1-2 against the affected content — not a full pipeline restart. Targeted additions run through merge detection (D13) before being appended as a new layer. When Cycle 4 identifies a problem profile, it traces the anchor chain (D11 `superseded-by` links) to the specific BioML block producing the bad input, then issues a targeted annotation correction. The pipeline never re-runs in full because the layer model (D11) localizes the fix.
+2. **Dangling reference** — an annotation or theme references a block-id that does not exist in BioML (e.g., a `@theme` with `touches: event:some-event` where `event:some-event` was never generated). Resolution: validate the reference against the inventory. If the entity/event exists in the inventory, a targeted single-block seed-style LLM call generates the missing block. If it does not exist in the inventory, the reference is flagged as a hallucination and the annotation is revised — no new content is generated.
 
-**Implausibility criteria (Cycle 4):** A CAPS profile is implausible when any of these hold:
-- Settled PAD valence falls more than 2 standard deviations outside the achievable range for the declared Big Five personality (e.g., settled valence < −0.9 for a declared high-agreeableness entity)
-- CAPS attractors contradict declared personality facets by > 2σ (e.g., approach-dominant attractor for a declared high-neuroticism, low-extraversion entity)
-- Behavioral dispositions logically inconsistent with stated event outcomes (e.g., agent exhibits conflict-seeking disposition when every event record shows conflict-avoidance pattern)
-- Contradictory belief strengths in overlapping periods with no transition event between them
+Both gap types produce at most one LLM call per flag. This is not a re-entry into the cycles 1-2 discovery loop. The cycles 1-2 convergence detector is not re-run. The seed is never regenerated in bulk. The bounded fix is: one flag → one LLM call → one block (or one annotation revision) → recompile the affected portion → continue the current cycle.
 
-**CAPS oscillation is a distinct failure mode from implausible profile:** When `SettlingResult = OSCILLATION`, the failure cause is conflicting input activations — not wrong appraisal values. The intervention is different:
-- Implausible profile → trace anchor chain to miscalibrated appraisal annotation → targeted annotation revision
-- CAPS oscillation → identify the specific psych `caps-input` annotations producing conflicting activations → generate targeted revisions to reduce input conflict (not to change appraisal dimensions)
+**Cycle 3 — annotation enrichment, not content supersession:** Cycle 3 adds `computed` overlay sub-blocks (see D5) to existing `psych` blocks within `@participant` and `@theme` entries. This is **annotation enrichment** per D11 — no new block versions are created, no supersession occurs. The event block's content fields are unchanged; the `psych` → `computed` sub-block is added within the existing block structure. The two ordered passes (event-level then theme-level) are for internal coherence (theme-level overlays may reference event-level appraisals). The document-level layer counter increments to track that Cycle 3 has processed this document, but no blocks are superseded. The compiler reads the enriched blocks directly on subsequent compilations without LLM invocation.
 
-Oscillation is never treated as an implausible profile. The two paths require different interventions, different BioML targets, and different validation criteria after the fix.
+**Cycle 4 — computation only, no new BioML layer:** Cycle 4 runs CAPS settling on the compiled connectome — a mathematical operation (no LLM calls, no new BioML blocks). Its output is connectome runtime state (initialized CAPS weights, PAD baseline, trust graph). These are processing-state values (see D12 content-computation rule) and stay in the connectome. Any behavioral attractor CAPS settled to that characterizes the agent's disposition streams back to BioML as a D2 enrichment, not as a cycle 4 layer.
 
 The cycle architecture naturally produces the multi-resolution content hierarchy (D8): seed = full detail, themes = abstraction, annotations = metadata, CAPS = computational. Each layer anchors to the one below.
 
@@ -391,89 +421,10 @@ The cycle architecture naturally produces the multi-resolution content hierarchy
 - Unbounded full-pipeline loop — expensive, diminishing returns
 - Each cycle feeds full output to next — doesn't scale with LLMs (cumulative context eats window)
 
-**Rationale:** Each cycle is a natural LLM task at increasing abstraction. Discovery (1-2) loops because patterns emerge from patterns. Annotation (3) is bounded. Computation (4) is mathematical. Maps to McAdams' three personality levels and Habermas & Bluck's four coherences.
+**Rationale:** Each phase is a natural LLM task at increasing abstraction. Discovery (1-2) loops because patterns emerge from patterns; convergence detection bounds cost. Annotation (3) is bounded — it reads existing content and annotates it. Computation (4) is mathematical. Maps to McAdams' three personality levels and Habermas & Bluck's four coherences.
 
 **Sources:** McAdams three levels (actor/agent/author); Habermas & Bluck four coherences; pipeline cycle (#1370); CAPS (precision-weighted delta, Pearce-Hall)
 
 **Exploration:** first-principles analysis
-
-**Status:** captured
-
-## D17: Thematic block types — @theme, @wound, @tension, @drive
-
-**Choice:** Four thematic block types are defined in the BioML format and supported by parser and compiler: `@theme` (cross-cutting narrative thread), `@wound` (formative psychological injury), `@tension` (unresolved opposition between drives or values), `@drive` (deep motivational force). These are top-level blocks, like `@belief` and `@goal`.
-
-**Depends on:** D15 (emergent themes), D16 (cycle architecture)
-
-**Rationale:** Thematic blocks are the output of cycles 1-2 (D15 Pass 2). Without defined block types, the parser silently drops them (the `else { ctx.next() }` branch in `parseDocument`). Defined block types with explicit `BiomlBlock` records and `BiomlParser` handlers make cycle 1-2 output parseable and compileable.
-
-**Format:**
-```
-@theme intellectual-courage
-  active: 1831-1882
-  recognised: 1858
-  description:
-    Darwin's willingness to pursue ideas that contradicted authority...
-  touches: slavery-argument, species-mutability, henslow-mentorship
-
-@wound public-controversy-aversion
-  spans: 1833-1859
-  description:
-    The slavery argument with FitzRoy established a lifelong pattern...
-  grounds: slavery-argument, descent-publication-delay
-```
-
-**Compilation:** Thematic blocks compile to nodes in a THEMATIC subgraph. `@theme` → thematic-thread node. `@wound` → formative-wound node. `@tension` → unresolved-tension node. `@drive` → motivational-drive node. `touches` and `grounds` fields compile to edges from the thematic node to the referenced event/entity nodes.
-
-**Trade-offs:** Four new block types add parser and compiler surface area. The alternative (no defined thematic types) means cycle 1-2 output is silently discarded, which is worse.
-
-**Sources:** D15 (emergent themes), McAdams (thematic lines), Habermas & Bluck (thematic coherence)
-
-**Exploration:** design-discussion
-
-**Status:** captured
-
-## D18: Compilation robustness — atomicity and entity resolution
-
-**Choice:** BioML compilation is transactional and strict on entity references.
-
-**Depends on:** D2 (BioML-connectome relationship)
-
-**Atomicity:** `BiomlCompiler.compile()` must not leave the connectome in a partially-written state on failure. Required approach: validate all blocks and resolve all entity references before writing any connectome entries. If validation passes, commit all writes. If any write fails, roll back via `MindMapStore` transaction support or by tracking and reversing completed writes. Partial compilation producing an inconsistent connectome is not acceptable.
-
-**Entity resolution policy:** `resolveEntityNode()` must NOT create phantom entities on typo or missing references. Resolution failure is handled as follows:
-1. Log a warning to the `BiomlCompileReport` with the unresolved reference and the block containing it
-2. Skip the relationship or cognitive entry that required the reference
-3. Return the report as part of `CompileResult` — callers inspect it for coverage gaps
-
-The phantom-entity creation path in the current implementation is incorrect and must be removed. Creating a floating PERSON node on a typo reference silently corrupts the connectome; a warning and skip is the correct behavior.
-
-**Trade-offs:** Stricter entity resolution produces compile-time errors that require author attention. This is the correct trade-off: silent phantom creation is worse than a visible gap in the compile report.
-
-**Sources:** BiomlCompiler.java (resolveEntityNode), MindMapStore (transaction support)
-
-**Exploration:** design-discussion
-
-**Status:** captured
-
-## D19: Parser robustness — multi-line termination and block coverage
-
-**Choice:** `BiomlParser` uses a closed-key termination policy for multi-line continuation, and must handle all defined block types without silent drops.
-
-**Depends on:** D6 (format syntax), D14 (lightweight seed), D17 (thematic block types)
-
-**Multi-line termination policy:** `parseMultiLine` terminates continuation reading only on:
-1. A line starting with `@` (block marker) at any indentation — this is unambiguous
-2. A line matching a **block-level field key** at the CURRENT block's own indentation depth (not at the continuation indentation depth)
-
-The current implementation terminates on `isKeyValue(content)` without considering depth. This causes false termination when prose continuation lines start with a word that matches KNOWN_KEYS (e.g., `source: his field notes` as prose). The fix: compare the continuation line's indentation against the block's own indent — only treat it as a key-value pair if the indent is at the BLOCK level, not the continuation (description body) level.
-
-**Block coverage requirement:** `parseDocument()` must handle every defined block type. Any `@` marker not in the handled set must log a parse warning (not silently consume) so coverage gaps are visible. Current unhandled types that must be added: `@theme`, `@wound`, `@tension`, `@drive` (see D17).
-
-**Trade-offs:** Block-level-depth-aware termination adds complexity to the parser. The alternative (current behavior) silently truncates prose descriptions containing natural-language words that happen to match BioML keys — a silent data loss that is harder to detect and fix.
-
-**Sources:** BiomlParser.java (parseMultiLine, isKeyValue, KNOWN_KEYS), D14 (lightweight structural seed requires prose bodies)
-
-**Exploration:** design-discussion
 
 **Status:** captured
