@@ -279,3 +279,69 @@ Detection is mechanical (structured BioML makes this easy — dates, entity IDs,
 **Exploration:** design-discussion
 
 **Status:** captured
+
+## D14: Lightweight structural seed — labelled entity-tagged prose, not full DSL
+
+**Choice:** The seed BioML is structured headers with prose bodies, not a full structured DSL with psych fields. Block type labels (`@event`, `@period`, `@goal`, `@belief`, `@relationship`), entity references, time anchoring (`when:`, date ranges), and cross-references (`relates:`) provide navigation. The body is prose — rich, flowing, the LLM writing at its best. No `felt:`, `mechanism:`, `trigger:` fields at seed time.
+
+**Depends on:** D10 (exhaustive generation), D13 (overlapping scopes)
+
+**Alternatives:**
+- Full structured DSL at seed time (what the spike built) — forces constrained generation, loses content quality to format compliance. Format deviations compound at scale. Novel DSL the LLM never saw in training.
+- Pure prose with no structure — rich content but no navigation, no entity linking, no timeline.
+
+**Rationale:** LLMs generate their richest content in prose. Structured fields become formulaic templates by block 30+. Lightweight structure gives navigation (what type, when, who, how it connects) while keeping the LLM in its natural generation mode. Structural depth (psych annotations, CAPS mappings) added in later cycles by focused LLM passes that read prose in context — annotation, not extraction. The gestation LLM has the full prose in context, so reconnecting and annotating is not lossy.
+
+**Sources:** BioML spike — parser hardened 3 times for format deviations; prose biography had deeper insight per word than structured BioML; McAdams (episodes are naturally narrative)
+
+**Exploration:** first-principles analysis
+
+**Status:** captured
+
+## D15: Themes as emergent — discovered in gestation, not generated in seed
+
+**Choice:** Cross-cutting narrative elements (themes, muses, tensions, wounds, drives) emerge in cycles 1-2 when the LLM reads all events together and discovers patterns. The seed generates episodes. Gestation discovers what connects them.
+
+**Depends on:** D12 (seed then cycles), D14 (lightweight seed)
+
+**Alternatives:**
+- Generate themes alongside events in one pass — asks the LLM to simultaneously write the story and understand it (different cognitive operations)
+- Predefined theme taxonomy — constrains discovery to expected patterns
+
+**Rationale:** McAdams' life story model: thematic lines are discovered retrospectively, not stated alongside episodes. Habermas & Bluck (2000): thematic coherence is what makes a life story feel like it belongs to one person — discovered by looking across events, not by writing it alongside them.
+
+**Sources:** McAdams (1985) — nuclear episodes, thematic lines; Habermas & Bluck (2000) — four types of global coherence; Bruner (1987) — life as narrative
+
+**Exploration:** literature-grounded
+
+**Status:** captured
+
+## D16: Cycle architecture — progressive resolution with bounded feedback
+
+**Choice:** Four cycle types progressing from concrete to abstract to structured to computed:
+
+| Cycle | Does | Output |
+|-------|------|--------|
+| Seed | What happened | Labelled entity-tagged prose |
+| 1-2 loop | What it means | Themes, wounds, drives (loop 2-4× until settled) |
+| 3 | How it works psychologically | Structural annotations — 2 passes: event-level then theme-level |
+| 4 | How the mind operates | CAPS computation, connectome (mathematical settling) |
+
+Feedback is surgical: cycle 3 flags content gaps → targeted cycle 1-2 addition. Cycle 4 finds implausible profiles → trace anchoring chain to specific blocks → targeted fix. The whole pipeline never re-runs.
+
+The cycle architecture naturally produces the multi-resolution content hierarchy (D8): seed = full detail, themes = abstraction, annotations = metadata, CAPS = computational. Each layer anchors to the one below.
+
+**Depends on:** D11 (layered consolidation), D14 (lightweight seed), D15 (emergent themes)
+
+**Alternatives:**
+- Single generation pass — misses emergent patterns
+- Unbounded full-pipeline loop — expensive, diminishing returns
+- Each cycle feeds full output to next — doesn't scale with LLMs (cumulative context eats window)
+
+**Rationale:** Each cycle is a natural LLM task at increasing abstraction. Discovery (1-2) loops because patterns emerge from patterns. Annotation (3) is bounded. Computation (4) is mathematical. Maps to McAdams' three personality levels and Habermas & Bluck's four coherences.
+
+**Sources:** McAdams three levels (actor/agent/author); Habermas & Bluck four coherences; pipeline cycle (#1370); CAPS (precision-weighted delta, Pearce-Hall)
+
+**Exploration:** first-principles analysis
+
+**Status:** captured
