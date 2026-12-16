@@ -290,7 +290,7 @@ The title — "content is permanent, understanding is layered" — encodes this 
 
 ## D12: Pipeline shape — seed then gestation/generation cycles
 
-**Choice:** Two distinct phases. The **seed** (exhaustive per-scope BioML generation + Seed Restructure phase) produces clean BioML layer 0. **Cycles** are iterative gestation/generation loops: compile BioML → connectome, generate from the graph (patterns, moods, contradictions), compute runtime values (CAPS, PAD, trust), stream content back to BioML as the next layer, repeat until convergence.
+**Choice:** Two distinct phases. The **seed** (exhaustive per-scope BioML generation + Seed Restructure phase) produces clean BioML layer 0. **Cycles** are gestation/generation passes that build progressively: compile BioML → connectome, then perform cycle-specific work (see D16). Discovery cycles (1-2) find themes and patterns; the annotation cycle (3) enriches existing blocks with `computed` overlays (D11 annotation enrichment — no supersession); the computation cycle (4) does mathematical settling (CAPS, PAD, trust). Not every cycle computes CAPS or produces new content blocks — the pipeline builds toward computation progressively.
 
 **Depends on:** D10 (exhaustive generation), D11 (layered consolidation)
 
@@ -298,7 +298,7 @@ The title — "content is permanent, understanding is layered" — encodes this 
 - Single generation pass with no iteration — misses patterns that only emerge from the compiled graph
 - Generation and gestation as separate concerns — artificial; gestation IS generation at a higher abstraction level
 
-**Rationale:** Each cycle generates from richer input than the last. The seed works from raw knowledge. Cycle 1 sees the graph and finds contradictions, trajectories, gaps. Cycle 2 sees the patterns cycle 1 found. Gestation produces both content (new BioML layers) and computation (connectome runtime values) — the lifecycle split determines where each goes.
+**Rationale:** Each cycle operates on richer input than the last. The seed works from raw knowledge. Cycle 1 sees the graph and finds contradictions, trajectories, gaps. Cycle 2 sees the patterns cycle 1 found. Discovery cycles (1-2) produce new content blocks; Cycle 3 enriches existing blocks (annotation enrichment per D11); Cycle 4 produces connectome runtime values. The content-computation boundary rule below determines where each output goes.
 
 **Content-computation boundary rule:** A value belongs in BioML if it characterizes **behavior or meaning** (CAPS attractors, trust values, evidence weight, graduated propositions, psychological annotations). A value stays in the connectome if it characterizes **processing state** (access frequency, merge candidate scores, consolidation scheduling metadata, community summary hashes). This rule applies uniformly across all gestation phases. When a phase produces a computed value, classify it by this rule, not by convenience or phase identity. This formalizes D2's stream-update criteria into a general principle applicable to all phases.
 
